@@ -14,6 +14,7 @@ set(SANDBOX_SOURCES
     src/ui_panel.c
     src/render_passes.c
     src/vfx_compute.c
+    src/preset_io.c
     # [[ANCHOR:CMAKE_SOURCES]]
 )
 

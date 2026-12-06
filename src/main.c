@@ -12,6 +12,7 @@
 #include "ui_panel.h"
 #include "render_passes.h"
 #include "vfx_compute.h"
+#include "preset_io.h"
 // [[ANCHOR:MAIN_INCLUDES]]
 
 static struct {
@@ -118,6 +119,18 @@ static void event(const sapp_event* ev) {
     (void)ev;
     rig_handle_event(&state.rig, ev, state.ui_wants_mouse);
     state.ui_wants_mouse = ui_handle_event(ev);
+    if (ev->type == SAPP_EVENTTYPE_KEY_DOWN && !ev->key_repeat) {
+        if (ev->key_code == SAPP_KEYCODE_F5) {
+            passes_poll_hotreload(&state.passes, true);
+            vfx_poll_hotreload(&state.vfx, true);
+        }
+        if (ev->key_code == SAPP_KEYCODE_SPACE) { state.paused = !state.paused; }
+        if (ev->key_code >= SAPP_KEYCODE_1 && ev->key_code <= SAPP_KEYCODE_6) {
+            state.uber.debug_params[0] = (float)(ev->key_code - SAPP_KEYCODE_1);
+        }
+        if (ev->key_code == SAPP_KEYCODE_F6) { preset_save_binary("assets/last_preset.bin", &state.uber); }
+        if (ev->key_code == SAPP_KEYCODE_F9) { preset_load_binary("assets/last_preset.bin", &state.uber); }
+    }
     // [[ANCHOR:EVENT_BODY]]
 }
 
