@@ -23,8 +23,34 @@ void main() {
     vec3 albedo = texture(u_tex_albedo, v_uv).rgb * v_color.rgb;
 
     // [[ANCHOR:TOON_LIGHTING_START]]
-    float ndotl = max(dot(N, L), 0.0);
-    vec3 final_rgb = albedo * (0.25 + 0.75 * ndotl);
+    vec4 mat_mask = texture(u_tex_mask, v_uv);
+    float ndotl = dot(N, L);
+    float threshold = u_toon_params.x;
+    float feather   = max(u_toon_params.y, 0.0005);
+    float lit_band  = smoothstep(threshold - feather, threshold + feather, ndotl);
+
+    /* Cast shadow hook (populated in Phase 5 Step 5.2) */
+    float cast_shadow = 1.0;
+    // [[ANCHOR:CAST_SHADOW_EVAL]]
+
+    /* SDF face shadow hook (populated in Phase 5 Step 5.3) */
+    // [[ANCHOR:SDF_FACE_EVAL]]
+
+    float shade_factor = lit_band * cast_shadow;
+    vec3 light_term;
+    if (u_debug_params.y > 0.5) {
+        float ramp_u = clamp((ndotl * 0.5 + 0.5) * cast_shadow, 0.01, 0.99);
+        light_term = texture(u_tex_ramp, vec2(ramp_u, 0.5)).rgb;
+    } else {
+        light_term = mix(u_shadow_tint.rgb, u_light_color.rgb * u_light_color.w, shade_factor);
+    }
+
+    /* Anime Rim Light masked by Blue channel of Material Mask */
+    float rim_ndotv = 1.0 - max(dot(N, V), 0.0);
+    float rim = pow(rim_ndotv, u_toon_params.z) * u_toon_params.w * mat_mask.b;
+    rim = smoothstep(0.35, 0.55, rim) * shade_factor;
+
+    vec3 final_rgb = albedo * light_term + u_light_color.rgb * rim + albedo * mat_mask.a;
     // [[ANCHOR:TOON_LIGHTING_END]]
 
     // [[ANCHOR:DEBUG_VIEWS_START]]
