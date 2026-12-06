@@ -14,7 +14,7 @@
 #include <string.h>
 
 void ui_init(void) {
-    snk_setup(&(snk_desc_t){ .enable_set_mouse_cursor = true });
+    snk_setup(&(snk_desc_t){ .enable_set_mouse_cursor = false });
 }
 
 void ui_shutdown(void) {

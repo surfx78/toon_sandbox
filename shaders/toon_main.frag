@@ -1,10 +1,10 @@
 #version 430 core
 #include "common_uber.glsl"
 
-layout(binding = 0) uniform sampler2D u_tex_albedo;
-layout(binding = 1) uniform sampler2D u_tex_ramp;
-layout(binding = 2) uniform sampler2D u_tex_mask;
-layout(binding = 4) uniform sampler2D u_tex_shadow;
+uniform sampler2D u_tex_albedo;
+uniform sampler2D u_tex_ramp;
+uniform sampler2D u_tex_mask;
+uniform sampler2D u_tex_shadow;
 
 in vec3 v_world_pos;
 in vec3 v_world_normal;

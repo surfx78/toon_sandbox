@@ -71,13 +71,19 @@ static void init(void) {
     ui_init();
     passes_init(&state.passes, sapp_width(), sapp_height());
     vfx_init(&state.vfx);
-    state.passes.external_compute_img = state.vfx.proc2d_img;
+    state.passes.external_compute_tex_view = state.vfx.proc2d_tex_view;
     // [[ANCHOR:INIT_BODY]]
 }
 
 static void frame(void) {
     double dt = stm_sec(stm_laptime(&state.last_time));
     (void)dt;
+    int fb_w = sapp_width();
+    int fb_h = sapp_height();
+    if (fb_w <= 0 || fb_h <= 0) { return; }
+    if (fb_w != state.passes.rt_w || fb_h != state.passes.rt_h) {
+        passes_resize(&state.passes, fb_w, fb_h);
+    }
     float scaled_dt = state.paused ? 0.0f : (float)(dt * state.uber.time_params[3]);
     state.total_time += scaled_dt;
     state.frame_counter++;
@@ -89,13 +95,6 @@ static void frame(void) {
     state.uber.time_params[0] = state.total_time;
     state.uber.time_params[1] = scaled_dt;
     state.uber.time_params[2] = (float)state.frame_counter;
-    state.hotreload_accum += dt;
-    if (state.hotreload_accum >= 0.25) {
-        state.hotreload_accum = 0.0;
-        passes_poll_hotreload(&state.passes, ui_state.request_force_reload);
-        vfx_poll_hotreload(&state.vfx, ui_state.request_force_reload);
-        // [[ANCHOR:POLL_EXTRA_SHADERS]]
-    }
     rig_update_uniforms(&state.rig, &state.uber, (h > 0.0f) ? (w / h) : 1.0f);
     SandboxUiState ui_state = {
         .uber = &state.uber,
@@ -104,6 +103,13 @@ static void frame(void) {
         .paused = &state.paused,
     };
     ui_build_frame(&ui_state);
+    state.hotreload_accum += dt;
+    if (state.hotreload_accum >= 0.25 || ui_state.request_force_reload) {
+        state.hotreload_accum = 0.0;
+        passes_poll_hotreload(&state.passes, ui_state.request_force_reload);
+        vfx_poll_hotreload(&state.vfx, ui_state.request_force_reload);
+        // [[ANCHOR:POLL_EXTRA_SHADERS]]
+    }
     // [[ANCHOR:FRAME_UPDATE]]
 
     // [[ANCHOR:FRAME_PASSES_START]]
@@ -154,7 +160,7 @@ sapp_desc sokol_main(int argc, char* argv[]) {
         .cleanup_cb = cleanup,
         .width = 1280,
         .height = 720,
-        .sample_count = 4,
+        .sample_count = 1,
         .window_title = "Sokol Toon & Anime VFX Sandbox (GL 4.3)",
         .logger.func = slog_func,
     };

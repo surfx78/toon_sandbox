@@ -12,7 +12,7 @@ static SandboxMesh upload_mesh(const SandboxVertex* verts, int vcount, const uin
         .data = { .ptr = verts, .size = (size_t)vcount * sizeof(SandboxVertex) }
     });
     m.ibuf = sg_make_buffer(&(sg_buffer_desc){
-        .type = SG_BUFFERTYPE_INDEXBUFFER,
+        .usage.index_buffer = true,
         .data = { .ptr = indices, .size = (size_t)icount * sizeof(uint32_t) }
     });
     m.index_count = icount;
@@ -99,7 +99,7 @@ SandboxMesh mesh_create_ground_plane(float s, float y) {
         { { s, y,  s}, {0,1,0}, {1,1}, {0.85f,0.85f,0.88f,1} },
         { {-s, y,  s}, {0,1,0}, {0,1}, {0.85f,0.85f,0.88f,1} }
     };
-    uint32_t idx[6] = { 0, 2, 1, 0, 3, 2 };
+    uint32_t idx[6] = { 0, 1, 2, 0, 2, 3 };
     return upload_mesh(verts, 4, idx, 6);
 }
 

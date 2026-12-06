@@ -44,19 +44,19 @@ void vfx_init(SandboxVfxCompute* vfx) {
 
     /* Slot 0: Compute Storage Buffer directly readable in vertex/render pass */
     vfx->sbuf[SBUF_SLOT_PARTICLES] = sg_make_buffer(&(sg_buffer_desc){
-        .type = SG_BUFFERTYPE_STORAGEBUFFER,
+        .usage.storage_buffer = true,
         .data = { .ptr = init_data, .size = VFX_PARTICLE_COUNT * sizeof(GpuParticle) },
         .label = "vfx_sbuf_particles"
     });
     /* Slot 1: Scratch/Ping-Pong Buffer */
     vfx->sbuf[SBUF_SLOT_SCRATCH] = sg_make_buffer(&(sg_buffer_desc){
-        .type = SG_BUFFERTYPE_STORAGEBUFFER,
+        .usage.storage_buffer = true,
         .size = VFX_PARTICLE_COUNT * sizeof(GpuParticle),
         .label = "vfx_sbuf_scratch"
     });
     /* Slot 2: Custom 3D VFX Mesh/Trail Buffer */
     vfx->sbuf[SBUF_SLOT_MESH_VFX] = sg_make_buffer(&(sg_buffer_desc){
-        .type = SG_BUFFERTYPE_STORAGEBUFFER,
+        .usage.storage_buffer = true,
         .size = 1024 * sizeof(float) * 8,
         .label = "vfx_sbuf_mesh_trail"
     });
@@ -66,15 +66,21 @@ void vfx_init(SandboxVfxCompute* vfx) {
     hotreload_init_program(&vfx->particle_draw, "vfx_particles_draw", "shaders/vfx_particles.vert", "shaders/vfx_particles.frag", build_particle_draw_pip, NULL);
     vfx->proc2d_img = sg_make_image(&(sg_image_desc){
         .width = 256, .height = 256, .pixel_format = SG_PIXELFORMAT_RGBA8,
-        .usage = SG_USAGE_IMMUTABLE, .label = "compute_storage_img_slot6"
+        .usage.storage_image = true, .label = "compute_storage_img_slot6"
     });
     hotreload_init_compute(&vfx->proc2d_cs, "vfx_proc2d_cs", "shaders/vfx_proc2d.comp", build_compute_pip, "vfx_proc2d_cs_pip");
+    for (int i = 0; i < SBUF_SLOT_COUNT; ++i) {
+        vfx->sbuf_views[i] = sg_make_view(&(sg_view_desc){ .storage_buffer.buffer = vfx->sbuf[i] });
+    }
+    vfx->proc2d_storage_view = sg_make_view(&(sg_view_desc){ .storage_image.image = vfx->proc2d_img });
+    vfx->proc2d_tex_view     = sg_make_view(&(sg_view_desc){ .texture.image = vfx->proc2d_img });
     // [[ANCHOR:VFX_INIT_EXTRA]]
 }
 
 void vfx_poll_hotreload(SandboxVfxCompute* vfx, bool force) {
     hotreload_poll_and_swap(&vfx->particle_cs, force);
     hotreload_poll_and_swap(&vfx->particle_draw, force);
+    hotreload_poll_and_swap(&vfx->proc2d_cs, force);
     // [[ANCHOR:VFX_POLL_EXTRA]]
 }
 
@@ -86,7 +92,7 @@ void vfx_dispatch_compute(SandboxVfxCompute* vfx, const UberUniforms* uber) {
         sg_apply_pipeline(vfx->particle_cs.pipeline);
         sg_apply_uniforms(UB_SLOT_UBER, &u_range);
         sg_bindings cbind = {0};
-        for (int i = 0; i < SBUF_SLOT_COUNT; ++i) cbind.storage_buffers[i] = vfx->sbuf[i];
+        cbind.views[SBUF_SLOT_PARTICLES] = vfx->sbuf_views[SBUF_SLOT_PARTICLES];
         sg_apply_bindings(&cbind);
         sg_dispatch(VFX_PARTICLE_COUNT / 64, 1, 1);
     }
@@ -95,7 +101,7 @@ void vfx_dispatch_compute(SandboxVfxCompute* vfx, const UberUniforms* uber) {
         sg_apply_pipeline(vfx->proc2d_cs.pipeline);
         sg_apply_uniforms(UB_SLOT_UBER, &u_range);
         sg_bindings ibind = {0};
-        ibind.images[TEX_SLOT_COMPUTE_IMG] = vfx->proc2d_img;
+        ibind.views[TEX_SLOT_COMPUTE_IMG] = vfx->proc2d_storage_view;
         sg_apply_bindings(&ibind);
         sg_dispatch(256 / 16, 256 / 16, 1);
     }
@@ -110,9 +116,7 @@ void vfx_draw_3d(SandboxVfxCompute* vfx, const UberUniforms* uber, const Sandbox
     sg_apply_pipeline(vfx->particle_draw.pipeline);
     sg_apply_uniforms(UB_SLOT_UBER, &u_range);
     sg_bindings dbind = {0};
-    dbind.storage_buffers[SBUF_SLOT_PARTICLES] = vfx->sbuf[SBUF_SLOT_PARTICLES];
-    dbind.images[TEX_SLOT_VFX_NOISE] = assets->noise_default;
-    for (int s = 0; s < SMP_SLOT_COUNT; ++s) dbind.samplers[s] = samplers[s];
+    dbind.views[SBUF_SLOT_PARTICLES] = vfx->sbuf_views[SBUF_SLOT_PARTICLES];
     sg_apply_bindings(&dbind);
     sg_draw(0, VFX_PARTICLE_COUNT, 1);
 }
@@ -120,6 +124,9 @@ void vfx_draw_3d(SandboxVfxCompute* vfx, const UberUniforms* uber, const Sandbox
 void vfx_destroy(SandboxVfxCompute* vfx) {
     hotreload_destroy(&vfx->particle_cs);
     hotreload_destroy(&vfx->particle_draw);
+    for (int i = 0; i < SBUF_SLOT_COUNT; ++i) sg_destroy_view(vfx->sbuf_views[i]);
+    sg_destroy_view(vfx->proc2d_storage_view);
+    sg_destroy_view(vfx->proc2d_tex_view);
     for (int i = 0; i < SBUF_SLOT_COUNT; ++i) sg_destroy_buffer(vfx->sbuf[i]);
     hotreload_destroy(&vfx->proc2d_cs);
     sg_destroy_image(vfx->proc2d_img);

@@ -1,9 +1,9 @@
 #version 430 core
 #include "common_uber.glsl"
 
-layout(binding = 0) uniform sampler2D u_scene_color;
-layout(binding = 5) uniform sampler2D u_scene_aux;     /* RGB=view normal, A=linear depth */
-layout(binding = 6) uniform sampler2D u_compute_vfx;   /* Procedural 2D VFX / impact mask */
+uniform sampler2D u_scene_color;
+uniform sampler2D u_scene_aux;     /* RGB=view normal, A=linear depth */
+uniform sampler2D u_compute_vfx;   /* Procedural 2D VFX / impact mask */
 
 in vec2 v_uv;
 out vec4 frag_color;

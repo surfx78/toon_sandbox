@@ -13,7 +13,7 @@ static sg_image make_rgba8_image(int w, int h, const uint8_t* pixels, const char
     return sg_make_image(&(sg_image_desc){
         .width = w, .height = h,
         .pixel_format = SG_PIXELFORMAT_RGBA8,
-        .data.subimage[0][0] = { .ptr = pixels, .size = (size_t)(w * h * 4) },
+        .data = { .ptr = pixels, .size = (size_t)(w * h * 4) },
         .label = label
     });
 }
@@ -74,10 +74,20 @@ void assets_init_defaults(SandboxAssets* assets) {
         assets->ramps[i] = make_ramp_1d(i);
     }
     assets->noise_default = make_procedural_noise();
+    assets->albedo_view = sg_make_view(&(sg_view_desc){ .texture.image = assets->albedo_default });
+    assets->mask_view   = sg_make_view(&(sg_view_desc){ .texture.image = assets->mask_default });
+    assets->noise_view  = sg_make_view(&(sg_view_desc){ .texture.image = assets->noise_default });
+    for (int i = 0; i < RAMP_PRESET_COUNT; ++i) {
+        assets->ramp_views[i] = sg_make_view(&(sg_view_desc){ .texture.image = assets->ramps[i] });
+    }
     assets->active_ramp = RAMP_PRESET_ANIME_WARM;
 }
 
 void assets_destroy(SandboxAssets* assets) {
+    sg_destroy_view(assets->albedo_view);
+    sg_destroy_view(assets->mask_view);
+    sg_destroy_view(assets->noise_view);
+    for (int i = 0; i < RAMP_PRESET_COUNT; ++i) sg_destroy_view(assets->ramp_views[i]);
     sg_destroy_image(assets->albedo_default);
     sg_destroy_image(assets->mask_default);
     sg_destroy_image(assets->noise_default);
@@ -135,7 +145,7 @@ SandboxMesh assets_load_gltf_mesh(const char* path) {
     }
 
     out.vbuf = sg_make_buffer(&(sg_buffer_desc){ .data = { .ptr = verts, .size = (size_t)vcount * sizeof(SandboxVertex) } });
-    out.ibuf = sg_make_buffer(&(sg_buffer_desc){ .type = SG_BUFFERTYPE_INDEXBUFFER, .data = { .ptr = indices, .size = (size_t)icount * sizeof(uint32_t) } });
+    out.ibuf = sg_make_buffer(&(sg_buffer_desc){ .usage.index_buffer = true, .data = { .ptr = indices, .size = (size_t)icount * sizeof(uint32_t) } });
     out.index_count = icount;
     out.valid = true;
 

@@ -21,7 +21,7 @@ void main() {
     float t  = u_time_params.x;
 
     /* Swirling anime energy aura motion */
-    float angle = dt * (1.2 + u_play[0].x);
+    float angle = dt * (1.2 + u_play(0).x);
     float c = cos(angle), s = sin(angle);
     vec2 xz = mat2(c, -s, s, c) * p.pos_life.xz;
     p.pos_life.xz = xz;

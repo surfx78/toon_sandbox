@@ -99,20 +99,58 @@ static sg_shader compile_raw_shader(const HotShaderProgram* prog) {
 
     if (prog->cs_path) {
         cs_src = preprocess_shader_source(prog->cs_path);
-        if (!cs_src) return (sg_shader){0};
+        if (!cs_src) { snprintf(g_last_error, HOTRELOAD_MAX_ERR_LEN, "Could not open shader file: %s\nCheck CLion Working Directory!", prog->cs_path); printf("[shader] %s\n", g_last_error); fflush(stdout); return (sg_shader){0}; }
         desc.compute_func.source = cs_src;
         desc.uniform_blocks[UB_SLOT_UBER].stage = SG_SHADERSTAGE_COMPUTE;
+        if (strcmp(prog->name, "vfx_particles_cs") == 0) {
+            desc.views[SBUF_SLOT_PARTICLES].storage_buffer = (sg_shader_storage_buffer_view){
+                .stage = SG_SHADERSTAGE_COMPUTE, .readonly = false, .glsl_binding_n = SBUF_SLOT_PARTICLES
+            };
+        } else if (strcmp(prog->name, "vfx_proc2d_cs") == 0) {
+            desc.views[TEX_SLOT_COMPUTE_IMG].storage_image = (sg_shader_storage_image_view){
+                .stage = SG_SHADERSTAGE_COMPUTE, .image_type = SG_IMAGETYPE_2D,
+                .access_format = SG_PIXELFORMAT_RGBA8, .writeonly = true, .glsl_binding_n = TEX_SLOT_COMPUTE_IMG
+            };
+        }
         // [[ANCHOR:COMPUTE_SHADER_DESC_BINDINGS]]
     } else {
         vs_src = preprocess_shader_source(prog->vs_path);
         fs_src = preprocess_shader_source(prog->fs_path);
         if (!vs_src || !fs_src) {
+            snprintf(g_last_error, HOTRELOAD_MAX_ERR_LEN, "Could not open shader file: %s or %s\nCheck CLion Working Directory!", prog->vs_path, prog->fs_path);
+            printf("[shader] %s\n", g_last_error); fflush(stdout);
             free(vs_src); free(fs_src);
             return (sg_shader){0};
         }
         desc.vertex_func.source   = vs_src;
         desc.fragment_func.source = fs_src;
         desc.uniform_blocks[UB_SLOT_UBER].stage = SG_SHADERSTAGE_VERTEX;
+        if (strcmp(prog->name, "toon_main") == 0) {
+            desc.views[TEX_SLOT_ALBEDO].texture        = (sg_shader_texture_view){ .stage = SG_SHADERSTAGE_FRAGMENT, .image_type = SG_IMAGETYPE_2D, .sample_type = SG_IMAGESAMPLETYPE_FLOAT };
+            desc.views[TEX_SLOT_TOON_RAMP].texture     = (sg_shader_texture_view){ .stage = SG_SHADERSTAGE_FRAGMENT, .image_type = SG_IMAGETYPE_2D, .sample_type = SG_IMAGESAMPLETYPE_FLOAT };
+            desc.views[TEX_SLOT_MATERIAL_MASK].texture = (sg_shader_texture_view){ .stage = SG_SHADERSTAGE_FRAGMENT, .image_type = SG_IMAGETYPE_2D, .sample_type = SG_IMAGESAMPLETYPE_FLOAT };
+            desc.views[TEX_SLOT_SHADOW_MAP].texture    = (sg_shader_texture_view){ .stage = SG_SHADERSTAGE_FRAGMENT, .image_type = SG_IMAGETYPE_2D, .sample_type = SG_IMAGESAMPLETYPE_UNFILTERABLE_FLOAT };
+            desc.samplers[SMP_SLOT_LINEAR_REPEAT] = (sg_shader_sampler){ .stage = SG_SHADERSTAGE_FRAGMENT, .sampler_type = SG_SAMPLERTYPE_FILTERING };
+            desc.samplers[SMP_SLOT_LINEAR_CLAMP]  = (sg_shader_sampler){ .stage = SG_SHADERSTAGE_FRAGMENT, .sampler_type = SG_SAMPLERTYPE_FILTERING };
+            desc.samplers[SMP_SLOT_NEAREST_CLAMP] = (sg_shader_sampler){ .stage = SG_SHADERSTAGE_FRAGMENT, .sampler_type = SG_SAMPLERTYPE_NONFILTERING };
+            desc.texture_sampler_pairs[0] = (sg_shader_texture_sampler_pair){ .stage = SG_SHADERSTAGE_FRAGMENT, .view_slot = TEX_SLOT_ALBEDO,        .sampler_slot = SMP_SLOT_LINEAR_REPEAT, .glsl_name = "u_tex_albedo" };
+            desc.texture_sampler_pairs[1] = (sg_shader_texture_sampler_pair){ .stage = SG_SHADERSTAGE_FRAGMENT, .view_slot = TEX_SLOT_TOON_RAMP,     .sampler_slot = SMP_SLOT_LINEAR_CLAMP,  .glsl_name = "u_tex_ramp" };
+            desc.texture_sampler_pairs[2] = (sg_shader_texture_sampler_pair){ .stage = SG_SHADERSTAGE_FRAGMENT, .view_slot = TEX_SLOT_MATERIAL_MASK, .sampler_slot = SMP_SLOT_LINEAR_REPEAT, .glsl_name = "u_tex_mask" };
+            desc.texture_sampler_pairs[3] = (sg_shader_texture_sampler_pair){ .stage = SG_SHADERSTAGE_FRAGMENT, .view_slot = TEX_SLOT_SHADOW_MAP,    .sampler_slot = SMP_SLOT_NEAREST_CLAMP, .glsl_name = "u_tex_shadow" };
+        } else if (strcmp(prog->name, "post_composite") == 0) {
+            desc.uniform_blocks[UB_SLOT_UBER].stage = SG_SHADERSTAGE_FRAGMENT;
+            desc.views[0].texture                    = (sg_shader_texture_view){ .stage = SG_SHADERSTAGE_FRAGMENT, .image_type = SG_IMAGETYPE_2D, .sample_type = SG_IMAGESAMPLETYPE_FLOAT };
+            desc.views[TEX_SLOT_SCENE_AUX].texture   = (sg_shader_texture_view){ .stage = SG_SHADERSTAGE_FRAGMENT, .image_type = SG_IMAGETYPE_2D, .sample_type = SG_IMAGESAMPLETYPE_FLOAT };
+            desc.views[TEX_SLOT_COMPUTE_IMG].texture = (sg_shader_texture_view){ .stage = SG_SHADERSTAGE_FRAGMENT, .image_type = SG_IMAGETYPE_2D, .sample_type = SG_IMAGESAMPLETYPE_FLOAT };
+            desc.samplers[SMP_SLOT_LINEAR_CLAMP] = (sg_shader_sampler){ .stage = SG_SHADERSTAGE_FRAGMENT, .sampler_type = SG_SAMPLERTYPE_FILTERING };
+            desc.texture_sampler_pairs[0] = (sg_shader_texture_sampler_pair){ .stage = SG_SHADERSTAGE_FRAGMENT, .view_slot = 0,                    .sampler_slot = SMP_SLOT_LINEAR_CLAMP, .glsl_name = "u_scene_color" };
+            desc.texture_sampler_pairs[1] = (sg_shader_texture_sampler_pair){ .stage = SG_SHADERSTAGE_FRAGMENT, .view_slot = TEX_SLOT_SCENE_AUX,   .sampler_slot = SMP_SLOT_LINEAR_CLAMP, .glsl_name = "u_scene_aux" };
+            desc.texture_sampler_pairs[2] = (sg_shader_texture_sampler_pair){ .stage = SG_SHADERSTAGE_FRAGMENT, .view_slot = TEX_SLOT_COMPUTE_IMG, .sampler_slot = SMP_SLOT_LINEAR_CLAMP, .glsl_name = "u_compute_vfx" };
+        } else if (strcmp(prog->name, "vfx_particles_draw") == 0) {
+            desc.views[SBUF_SLOT_PARTICLES].storage_buffer = (sg_shader_storage_buffer_view){
+                .stage = SG_SHADERSTAGE_VERTEX, .readonly = true, .glsl_binding_n = SBUF_SLOT_PARTICLES
+            };
+        }
         // [[ANCHOR:GFX_SHADER_DESC_BINDINGS]]
     }
 
@@ -131,6 +169,14 @@ static sg_shader compile_raw_shader(const HotShaderProgram* prog) {
 }
 
 bool hotreload_poll_and_swap(HotShaderProgram* prog, bool force_reload) {
+    if (!prog || (!prog->vs_path && !prog->fs_path && !prog->cs_path)) {
+        if (prog && !prog->has_error) {
+            prog->has_error = true;
+            printf("[shader] Skipping uninitialized HotShaderProgram (name=%s)\n", prog->name ? prog->name : "(null)");
+            fflush(stdout);
+        }
+        return false;
+    }
     uint64_t vs_t = get_file_mtime(prog->vs_path);
     uint64_t fs_t = get_file_mtime(prog->fs_path);
     uint64_t cs_t = get_file_mtime(prog->cs_path);

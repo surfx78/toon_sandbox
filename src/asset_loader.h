@@ -14,6 +14,10 @@ typedef struct {
     sg_image ramps[RAMP_PRESET_COUNT];
     sg_image mask_default;
     sg_image noise_default;
+    sg_view albedo_view;
+    sg_view ramp_views[RAMP_PRESET_COUNT];
+    sg_view mask_view;
+    sg_view noise_view;
     int active_ramp;
 } SandboxAssets;
 

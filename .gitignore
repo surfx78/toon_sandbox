@@ -9,3 +9,6 @@ project_context*.txt
 cmake-build*/
 scripts/
 .idea/
+/_onetime.ps1
+
+vendor/*

@@ -43,3 +43,16 @@ if (WIN32)
         kernel32
     )
 endif()
+
+if (MINGW)
+    get_filename_component(MINGW_BIN_DIR "${CMAKE_C_COMPILER}" DIRECTORY)
+    foreach(MINGW_DLL libwinpthread-1.dll libgcc_s_seh-1.dll)
+        if (EXISTS "${MINGW_BIN_DIR}/${MINGW_DLL}")
+            add_custom_command(TARGET toon_sandbox POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${MINGW_BIN_DIR}/${MINGW_DLL}"
+                    "$<TARGET_FILE_DIR:toon_sandbox>"
+            )
+        endif()
+    endforeach()
+endif()

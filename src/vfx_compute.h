@@ -2,6 +2,7 @@
 #include "sokol_gfx.h"
 #include "sandbox_types.h"
 #include "shader_hotreload.h"
+#include "asset_loader.h"
 
 #define VFX_PARTICLE_COUNT 4096
 
@@ -19,6 +20,9 @@ typedef struct {
     HotShaderProgram particle_draw;
     sg_image proc2d_img; /* Slot 6 Compute Storage Image (256x256) */
     HotShaderProgram proc2d_cs;
+    sg_view sbuf_views[SBUF_SLOT_COUNT];
+    sg_view proc2d_storage_view;
+    sg_view proc2d_tex_view;
     // [[ANCHOR:VFX_STATE_FIELDS]]
 } SandboxVfxCompute;
 
