@@ -9,6 +9,7 @@
 #include "camera_rig.h"
 #include "mesh_primitives.h"
 #include "asset_loader.h"
+#include "ui_panel.h"
 // [[ANCHOR:MAIN_INCLUDES]]
 
 static struct {
@@ -63,6 +64,7 @@ static void init(void) {
     state.active_mesh = MESH_PRESET_SPHERE;
     assets_init_defaults(&state.assets);
     state.meshes[MESH_PRESET_GLTF] = assets_load_gltf_mesh("assets/models/character.glb");
+    ui_init();
     // [[ANCHOR:INIT_BODY]]
 }
 
@@ -87,6 +89,13 @@ static void frame(void) {
         // [[ANCHOR:POLL_EXTRA_SHADERS]]
     }
     rig_update_uniforms(&state.rig, &state.uber, (h > 0.0f) ? (w / h) : 1.0f);
+    SandboxUiState ui_state = {
+        .uber = &state.uber,
+        .assets = &state.assets,
+        .active_mesh = &state.active_mesh,
+        .paused = &state.paused,
+    };
+    ui_build_frame(&ui_state);
     // [[ANCHOR:FRAME_UPDATE]]
 
     // [[ANCHOR:FRAME_PASSES_START]]
@@ -94,6 +103,7 @@ static void frame(void) {
         .action = state.default_pass_action,
         .swapchain = sglue_swapchain()
     });
+    ui_render();
     // [[ANCHOR:MAIN_PASS_DRAW]]
     sg_end_pass();
     // [[ANCHOR:FRAME_PASSES_END]]
@@ -104,6 +114,7 @@ static void frame(void) {
 static void event(const sapp_event* ev) {
     (void)ev;
     rig_handle_event(&state.rig, ev, state.ui_wants_mouse);
+    state.ui_wants_mouse = ui_handle_event(ev);
     // [[ANCHOR:EVENT_BODY]]
 }
 
@@ -112,6 +123,7 @@ static void cleanup(void) {
     for (int i = 0; i < MESH_PRESET_COUNT; ++i) mesh_destroy(&state.meshes[i]);
     mesh_destroy(&state.ground_mesh);
     assets_destroy(&state.assets);
+    ui_shutdown();
     // [[ANCHOR:CLEANUP_BODY]]
     sg_shutdown();
 }

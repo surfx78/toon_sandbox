@@ -11,6 +11,7 @@ set(SANDBOX_SOURCES
     src/camera_rig.c
     src/mesh_primitives.c
     src/asset_loader.c
+    src/ui_panel.c
     # [[ANCHOR:CMAKE_SOURCES]]
 )
 
