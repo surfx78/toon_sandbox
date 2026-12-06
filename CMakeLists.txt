@@ -1,0 +1,37 @@
+cmake_minimum_required(VERSION 3.20)
+project(toon_sandbox C)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+
+set(SANDBOX_SOURCES
+    src/sokol_impl.c
+    src/main.c
+    # [[ANCHOR:CMAKE_SOURCES]]
+)
+
+add_executable(toon_sandbox ${SANDBOX_SOURCES})
+
+target_include_directories(toon_sandbox PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/vendor
+    ${CMAKE_SOURCE_DIR}/vendor/sokol
+    ${CMAKE_SOURCE_DIR}/vendor/nuklear
+    ${CMAKE_SOURCE_DIR}/vendor/cglm/include
+    ${CMAKE_SOURCE_DIR}/vendor/cgltf
+    ${CMAKE_SOURCE_DIR}/vendor/stb
+)
+
+if (WIN32)
+    target_compile_definitions(toon_sandbox PRIVATE
+        SOKOL_GLCORE
+        _CRT_SECURE_NO_WARNINGS
+    )
+    target_link_libraries(toon_sandbox PRIVATE
+        opengl32
+        gdi32
+        user32
+        shell32
+        kernel32
+    )
+endif()
