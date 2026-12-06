@@ -7,6 +7,7 @@ set SOURCES=^
  src/main.c^
  src/shader_hotreload.c^
  src/camera_rig.c^
+ src/mesh_primitives.c^
  REM [[ANCHOR:BAT_SOURCES]]
 
 REM Fast Windows MSVC build (run from x64 Native Tools Command Prompt)

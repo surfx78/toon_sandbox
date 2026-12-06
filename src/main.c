@@ -7,6 +7,7 @@
 #include <string.h>
 #include "shader_hotreload.h"
 #include "camera_rig.h"
+#include "mesh_primitives.h"
 // [[ANCHOR:MAIN_INCLUDES]]
 
 static struct {
@@ -21,6 +22,9 @@ static struct {
     double hotreload_accum;
     CameraLightRig rig;
     bool ui_wants_mouse;
+    SandboxMesh meshes[MESH_PRESET_COUNT];
+    SandboxMesh ground_mesh;
+    int active_mesh;
     // [[ANCHOR:APP_STATE_FIELDS]]
 } state;
 
@@ -51,6 +55,10 @@ static void init(void) {
     state.samplers[SMP_SLOT_LINEAR_CLAMP]  = sg_make_sampler(&(sg_sampler_desc){ .min_filter = SG_FILTER_LINEAR,  .mag_filter = SG_FILTER_LINEAR,  .wrap_u = SG_WRAP_CLAMP_TO_EDGE, .wrap_v = SG_WRAP_CLAMP_TO_EDGE });
     state.samplers[SMP_SLOT_NEAREST_CLAMP] = sg_make_sampler(&(sg_sampler_desc){ .min_filter = SG_FILTER_NEAREST, .mag_filter = SG_FILTER_NEAREST, .wrap_u = SG_WRAP_CLAMP_TO_EDGE, .wrap_v = SG_WRAP_CLAMP_TO_EDGE });
     rig_init(&state.rig);
+    state.meshes[MESH_PRESET_SPHERE] = mesh_create_uv_sphere(32, 48, 0.85f);
+    state.meshes[MESH_PRESET_TORUS]  = mesh_create_torus(48, 24, 0.75f, 0.28f);
+    state.ground_mesh = mesh_create_ground_plane(4.0f, -1.0f);
+    state.active_mesh = MESH_PRESET_SPHERE;
     // [[ANCHOR:INIT_BODY]]
 }
 
@@ -97,6 +105,8 @@ static void event(const sapp_event* ev) {
 
 static void cleanup(void) {
     hotreload_destroy(&state.toon_prog);
+    for (int i = 0; i < MESH_PRESET_COUNT; ++i) mesh_destroy(&state.meshes[i]);
+    mesh_destroy(&state.ground_mesh);
     // [[ANCHOR:CLEANUP_BODY]]
     sg_shutdown();
 }

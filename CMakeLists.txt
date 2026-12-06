@@ -9,6 +9,7 @@ set(SANDBOX_SOURCES
     src/main.c
     src/shader_hotreload.c
     src/camera_rig.c
+    src/mesh_primitives.c
     # [[ANCHOR:CMAKE_SOURCES]]
 )
 
