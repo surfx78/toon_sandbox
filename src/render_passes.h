@@ -18,6 +18,16 @@ typedef struct {
     HotShaderProgram toon_prog;
 
     HotShaderProgram hull_prog;
+    /* Offscreen Aux G-Buffer (Slot 5) & Scene Color Target */
+    sg_image aux_img;
+    sg_image aux_depth;
+    sg_attachments aux_att;
+    sg_image scene_color_img;
+    sg_image scene_depth_img;
+    sg_attachments scene_att;
+    HotShaderProgram aux_prog;
+    HotShaderProgram post_prog;
+    int rt_w, rt_h;
     // [[ANCHOR:RENDER_PASSES_FIELDS]]
 } SandboxRenderPasses;
 
