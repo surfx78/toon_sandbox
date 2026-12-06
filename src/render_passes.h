@@ -17,6 +17,7 @@ typedef struct {
     /* Main Toon Pass */
     HotShaderProgram toon_prog;
 
+    HotShaderProgram hull_prog;
     // [[ANCHOR:RENDER_PASSES_FIELDS]]
 } SandboxRenderPasses;
 

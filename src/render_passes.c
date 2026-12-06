@@ -38,6 +38,17 @@ static sg_pipeline build_toon_pip(sg_shader shd, void* ud) {
     });
 }
 
+static sg_pipeline build_hull_pip(sg_shader shd, void* ud) {
+    (void)ud;
+    return sg_make_pipeline(&(sg_pipeline_desc){
+        .shader = shd,
+        .layout = make_sandbox_vlayout(),
+        .index_type = SG_INDEXTYPE_UINT32,
+        .cull_mode = SG_CULLMODE_FRONT, /* Inverted-hull renders back-faces */
+        .depth = { .compare = SG_COMPAREFUNC_LESS_EQUAL, .write_enabled = true },
+        .label = "outline_hull_pip"
+    });
+}
 // [[ANCHOR:EXTRA_PIP_BUILDERS]]
 
 void passes_init(SandboxRenderPasses* rp, int fb_w, int fb_h) {
@@ -60,6 +71,7 @@ void passes_init(SandboxRenderPasses* rp, int fb_w, int fb_h) {
 
     hotreload_init_program(&rp->shadow_prog, "shadow_depth", "shaders/shadow_depth.vert", "shaders/shadow_depth.frag", build_shadow_pip, NULL);
     hotreload_init_program(&rp->toon_prog,   "toon_main",    "shaders/toon_main.vert",    "shaders/toon_main.frag",    build_toon_pip,   NULL);
+    hotreload_init_program(&rp->hull_prog, "outline_hull", "shaders/outline_hull.vert", "shaders/outline_hull.frag", build_hull_pip, NULL);
     // [[ANCHOR:PASSES_INIT_EXTRA]]
 }
 
@@ -123,6 +135,13 @@ void passes_execute(SandboxRenderPasses* rp, const UberUniforms* uber,
         draw_mesh(ground, &bind);
     }
 
+    int omode = (int)(uber->outline_params[2] + 0.5f);
+    if ((omode == OUTLINE_MODE_INVERTED_HULL || omode == OUTLINE_MODE_BOTH) && rp->hull_prog.pipeline.id != SG_INVALID_ID) {
+        sg_apply_pipeline(rp->hull_prog.pipeline);
+        sg_apply_uniforms(UB_SLOT_UBER, &u_range);
+        sg_bindings hbind = {0};
+        draw_mesh(active_mesh, &hbind);
+    }
     // [[ANCHOR:INVERTED_HULL_DRAW]]
 
     // [[ANCHOR:MAIN_PASS_END_AND_POST]]
@@ -136,5 +155,6 @@ void passes_destroy(SandboxRenderPasses* rp) {
     hotreload_destroy(&rp->toon_prog);
     sg_destroy_attachments(rp->shadow_att);
     sg_destroy_image(rp->shadow_depth_img);
+    hotreload_destroy(&rp->hull_prog);
     // [[ANCHOR:PASSES_DESTROY_EXTRA]]
 }
