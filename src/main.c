@@ -5,6 +5,7 @@
 #include "sokol_time.h"
 #include "sandbox_types.h"
 #include <string.h>
+#include "shader_hotreload.h"
 // [[ANCHOR:MAIN_INCLUDES]]
 
 static struct {
@@ -15,6 +16,8 @@ static struct {
     float total_time;
     uint32_t frame_counter;
     bool paused;
+    HotShaderProgram toon_prog;
+    double hotreload_accum;
     // [[ANCHOR:APP_STATE_FIELDS]]
 } state;
 
@@ -22,7 +25,7 @@ static void init(void) {
     stm_setup();
     sg_desc gfx_desc = {
         .environment = sglue_environment(),
-        .logger.func = slog_func,
+        .logger.func = hotreload_logger_cb,
         // [[ANCHOR:SG_DESC_FIELDS]]
     };
     sg_setup(&gfx_desc);
@@ -61,6 +64,12 @@ static void frame(void) {
     state.uber.time_params[0] = state.total_time;
     state.uber.time_params[1] = scaled_dt;
     state.uber.time_params[2] = (float)state.frame_counter;
+    state.hotreload_accum += dt;
+    if (state.hotreload_accum >= 0.25) {
+        state.hotreload_accum = 0.0;
+        hotreload_poll_and_swap(&state.toon_prog, false);
+        // [[ANCHOR:POLL_EXTRA_SHADERS]]
+    }
     // [[ANCHOR:FRAME_UPDATE]]
 
     // [[ANCHOR:FRAME_PASSES_START]]
@@ -81,6 +90,7 @@ static void event(const sapp_event* ev) {
 }
 
 static void cleanup(void) {
+    hotreload_destroy(&state.toon_prog);
     // [[ANCHOR:CLEANUP_BODY]]
     sg_shutdown();
 }

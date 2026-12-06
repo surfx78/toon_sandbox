@@ -5,6 +5,7 @@ if not exist build mkdir build
 set SOURCES=^
  src/sokol_impl.c^
  src/main.c^
+ src/shader_hotreload.c^
  REM [[ANCHOR:BAT_SOURCES]]
 
 REM Fast Windows MSVC build (run from x64 Native Tools Command Prompt)

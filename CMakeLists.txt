@@ -7,6 +7,7 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(SANDBOX_SOURCES
     src/sokol_impl.c
     src/main.c
+    src/shader_hotreload.c
     # [[ANCHOR:CMAKE_SOURCES]]
 )
 
