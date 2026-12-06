@@ -8,6 +8,7 @@
 #include "shader_hotreload.h"
 #include "camera_rig.h"
 #include "mesh_primitives.h"
+#include "asset_loader.h"
 // [[ANCHOR:MAIN_INCLUDES]]
 
 static struct {
@@ -25,6 +26,7 @@ static struct {
     SandboxMesh meshes[MESH_PRESET_COUNT];
     SandboxMesh ground_mesh;
     int active_mesh;
+    SandboxAssets assets;
     // [[ANCHOR:APP_STATE_FIELDS]]
 } state;
 
@@ -59,6 +61,8 @@ static void init(void) {
     state.meshes[MESH_PRESET_TORUS]  = mesh_create_torus(48, 24, 0.75f, 0.28f);
     state.ground_mesh = mesh_create_ground_plane(4.0f, -1.0f);
     state.active_mesh = MESH_PRESET_SPHERE;
+    assets_init_defaults(&state.assets);
+    state.meshes[MESH_PRESET_GLTF] = assets_load_gltf_mesh("assets/models/character.glb");
     // [[ANCHOR:INIT_BODY]]
 }
 
@@ -107,6 +111,7 @@ static void cleanup(void) {
     hotreload_destroy(&state.toon_prog);
     for (int i = 0; i < MESH_PRESET_COUNT; ++i) mesh_destroy(&state.meshes[i]);
     mesh_destroy(&state.ground_mesh);
+    assets_destroy(&state.assets);
     // [[ANCHOR:CLEANUP_BODY]]
     sg_shutdown();
 }
