@@ -11,6 +11,7 @@
 #include "asset_loader.h"
 #include "ui_panel.h"
 #include "render_passes.h"
+#include "vfx_compute.h"
 // [[ANCHOR:MAIN_INCLUDES]]
 
 static struct {
@@ -29,6 +30,7 @@ static struct {
     int active_mesh;
     SandboxAssets assets;
     SandboxRenderPasses passes;
+    SandboxVfxCompute vfx;
     // [[ANCHOR:APP_STATE_FIELDS]]
 } state;
 
@@ -67,6 +69,7 @@ static void init(void) {
     state.meshes[MESH_PRESET_GLTF] = assets_load_gltf_mesh("assets/models/character.glb");
     ui_init();
     passes_init(&state.passes, sapp_width(), sapp_height());
+    vfx_init(&state.vfx);
     // [[ANCHOR:INIT_BODY]]
 }
 
@@ -88,6 +91,7 @@ static void frame(void) {
     if (state.hotreload_accum >= 0.25) {
         state.hotreload_accum = 0.0;
         passes_poll_hotreload(&state.passes, ui_state.request_force_reload);
+        vfx_poll_hotreload(&state.vfx, ui_state.request_force_reload);
         // [[ANCHOR:POLL_EXTRA_SHADERS]]
     }
     rig_update_uniforms(&state.rig, &state.uber, (h > 0.0f) ? (w / h) : 1.0f);
@@ -102,6 +106,7 @@ static void frame(void) {
 
     // [[ANCHOR:FRAME_PASSES_START]]
     // [[ANCHOR:COMPUTE_DISPATCH_HOOK]]
+    vfx_dispatch_compute(&state.vfx, &state.uber);
     passes_execute(&state.passes, &state.uber, &state.meshes[state.active_mesh], &state.ground_mesh, &state.assets, state.samplers);
     // [[ANCHOR:FRAME_PASSES_END]]
 
@@ -121,6 +126,7 @@ static void cleanup(void) {
     assets_destroy(&state.assets);
     ui_shutdown();
     passes_destroy(&state.passes);
+    vfx_destroy(&state.vfx);
     // [[ANCHOR:CLEANUP_BODY]]
     sg_shutdown();
 }

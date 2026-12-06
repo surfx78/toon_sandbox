@@ -1,0 +1,112 @@
+#include "vfx_compute.h"
+#include "asset_loader.h"
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+
+static sg_pipeline build_compute_pip(sg_shader shd, void* ud) {
+    return sg_make_pipeline(&(sg_pipeline_desc){
+        .compute = true,
+        .shader = shd,
+        .label = (const char*)ud
+    });
+}
+
+static sg_pipeline build_particle_draw_pip(sg_shader shd, void* ud) {
+    (void)ud;
+    return sg_make_pipeline(&(sg_pipeline_desc){
+        .shader = shd,
+        .primitive_type = SG_PRIMITIVETYPE_POINTS,
+        .colors[0].blend = {
+            .enabled = true,
+            .src_factor_rgb = SG_BLENDFACTOR_SRC_ALPHA,
+            .dst_factor_rgb = SG_BLENDFACTOR_ONE, /* Additive stylized anime sparks */
+        },
+        .depth = { .compare = SG_COMPAREFUNC_LESS_EQUAL, .write_enabled = false },
+        .label = "vfx_particle_draw_pip"
+    });
+}
+
+void vfx_init(SandboxVfxCompute* vfx) {
+    memset(vfx, 0, sizeof(*vfx));
+    GpuParticle* init_data = (GpuParticle*)calloc(VFX_PARTICLE_COUNT, sizeof(GpuParticle));
+    for (int i = 0; i < VFX_PARTICLE_COUNT; ++i) {
+        float a = (float)i * 0.17f;
+        float r = 0.4f + (float)(i % 64) * 0.025f;
+        init_data[i].pos_life[0] = cosf(a) * r;
+        init_data[i].pos_life[1] = -0.8f + (float)(i % 100) * 0.02f;
+        init_data[i].pos_life[2] = sinf(a) * r;
+        init_data[i].pos_life[3] = (float)(i % 100) / 100.0f;
+        init_data[i].vel_size[1] = 0.6f + (float)(i % 17) * 0.05f;
+        init_data[i].vel_size[3] = 8.0f;
+        init_data[i].color[0] = 1.0f; init_data[i].color[1] = 0.45f; init_data[i].color[2] = 0.15f; init_data[i].color[3] = 1.0f;
+    }
+
+    /* Slot 0: Compute Storage Buffer directly readable in vertex/render pass */
+    vfx->sbuf[SBUF_SLOT_PARTICLES] = sg_make_buffer(&(sg_buffer_desc){
+        .type = SG_BUFFERTYPE_STORAGEBUFFER,
+        .data = { .ptr = init_data, .size = VFX_PARTICLE_COUNT * sizeof(GpuParticle) },
+        .label = "vfx_sbuf_particles"
+    });
+    /* Slot 1: Scratch/Ping-Pong Buffer */
+    vfx->sbuf[SBUF_SLOT_SCRATCH] = sg_make_buffer(&(sg_buffer_desc){
+        .type = SG_BUFFERTYPE_STORAGEBUFFER,
+        .size = VFX_PARTICLE_COUNT * sizeof(GpuParticle),
+        .label = "vfx_sbuf_scratch"
+    });
+    /* Slot 2: Custom 3D VFX Mesh/Trail Buffer */
+    vfx->sbuf[SBUF_SLOT_MESH_VFX] = sg_make_buffer(&(sg_buffer_desc){
+        .type = SG_BUFFERTYPE_STORAGEBUFFER,
+        .size = 1024 * sizeof(float) * 8,
+        .label = "vfx_sbuf_mesh_trail"
+    });
+    free(init_data);
+
+    hotreload_init_compute(&vfx->particle_cs,   "vfx_particles_cs",   "shaders/vfx_particles.comp", build_compute_pip, "vfx_particles_cs_pip");
+    hotreload_init_program(&vfx->particle_draw, "vfx_particles_draw", "shaders/vfx_particles.vert", "shaders/vfx_particles.frag", build_particle_draw_pip, NULL);
+    // [[ANCHOR:VFX_INIT_EXTRA]]
+}
+
+void vfx_poll_hotreload(SandboxVfxCompute* vfx, bool force) {
+    hotreload_poll_and_swap(&vfx->particle_cs, force);
+    hotreload_poll_and_swap(&vfx->particle_draw, force);
+    // [[ANCHOR:VFX_POLL_EXTRA]]
+}
+
+void vfx_dispatch_compute(SandboxVfxCompute* vfx, const UberUniforms* uber) {
+    sg_range u_range = { .ptr = uber, .size = sizeof(*uber) };
+    sg_begin_pass(&(sg_pass){ .compute = true, .label = "vfx_compute_pass" });
+
+    if (vfx->particle_cs.pipeline.id != SG_INVALID_ID) {
+        sg_apply_pipeline(vfx->particle_cs.pipeline);
+        sg_apply_uniforms(UB_SLOT_UBER, &u_range);
+        sg_bindings cbind = {0};
+        for (int i = 0; i < SBUF_SLOT_COUNT; ++i) cbind.storage_buffers[i] = vfx->sbuf[i];
+        sg_apply_bindings(&cbind);
+        sg_dispatch(VFX_PARTICLE_COUNT / 64, 1, 1);
+    }
+
+    // [[ANCHOR:VFX_COMPUTE_2D_DISPATCH]]
+
+    sg_end_pass();
+}
+
+void vfx_draw_3d(SandboxVfxCompute* vfx, const UberUniforms* uber, const SandboxAssets* assets, const sg_sampler samplers[SMP_SLOT_COUNT]) {
+    if (vfx->particle_draw.pipeline.id == SG_INVALID_ID) return;
+    sg_range u_range = { .ptr = uber, .size = sizeof(*uber) };
+    sg_apply_pipeline(vfx->particle_draw.pipeline);
+    sg_apply_uniforms(UB_SLOT_UBER, &u_range);
+    sg_bindings dbind = {0};
+    dbind.storage_buffers[SBUF_SLOT_PARTICLES] = vfx->sbuf[SBUF_SLOT_PARTICLES];
+    dbind.images[TEX_SLOT_VFX_NOISE] = assets->noise_default;
+    for (int s = 0; s < SMP_SLOT_COUNT; ++s) dbind.samplers[s] = samplers[s];
+    sg_apply_bindings(&dbind);
+    sg_draw(0, VFX_PARTICLE_COUNT, 1);
+}
+
+void vfx_destroy(SandboxVfxCompute* vfx) {
+    hotreload_destroy(&vfx->particle_cs);
+    hotreload_destroy(&vfx->particle_draw);
+    for (int i = 0; i < SBUF_SLOT_COUNT; ++i) sg_destroy_buffer(vfx->sbuf[i]);
+    // [[ANCHOR:VFX_DESTROY_EXTRA]]
+}
