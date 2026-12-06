@@ -28,6 +28,7 @@ typedef struct {
     HotShaderProgram aux_prog;
     HotShaderProgram post_prog;
     int rt_w, rt_h;
+    sg_image external_compute_img;
     // [[ANCHOR:RENDER_PASSES_FIELDS]]
 } SandboxRenderPasses;
 

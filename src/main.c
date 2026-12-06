@@ -70,6 +70,7 @@ static void init(void) {
     ui_init();
     passes_init(&state.passes, sapp_width(), sapp_height());
     vfx_init(&state.vfx);
+    state.passes.external_compute_img = state.vfx.proc2d_img;
     // [[ANCHOR:INIT_BODY]]
 }
 

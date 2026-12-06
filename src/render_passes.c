@@ -198,6 +198,7 @@ void passes_execute(SandboxRenderPasses* rp, const UberUniforms* uber,
         pbind.images[0] = rp->scene_color_img;
         pbind.images[TEX_SLOT_SCENE_AUX] = rp->aux_img;
         // [[ANCHOR:POST_BIND_COMPUTE_IMG]]
+        pbind.images[TEX_SLOT_COMPUTE_IMG] = rp->external_compute_img;
         for (int s = 0; s < SMP_SLOT_COUNT; ++s) pbind.samplers[s] = samplers[s];
         sg_apply_bindings(&pbind);
         sg_draw(0, 3, 1);

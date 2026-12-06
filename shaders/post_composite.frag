@@ -39,6 +39,16 @@ void main() {
     }
 
     // [[ANCHOR:POST_VFX_COMPOSITE_HOOK]]
+    if (u_debug_params.z > 0.5) {
+        vec4 vfx2d = texture(u_compute_vfx, sample_uv);
+        col = mix(col, vec3(1.0), vfx2d.a * 0.65);
+    }
+    /* High-contrast Anime Impact Frame Override */
+    if (u_debug_params.w > 0.01) {
+        float luma = dot(col, vec3(0.299, 0.587, 0.114));
+        vec3 impact = vec3(step(0.42, luma));
+        col = mix(col, impact, u_debug_params.w);
+    }
 
     frag_color = vec4(col, 1.0);
 }
