@@ -12,6 +12,7 @@ set(SANDBOX_SOURCES
     src/mesh_primitives.c
     src/asset_loader.c
     src/ui_panel.c
+    src/render_passes.c
     # [[ANCHOR:CMAKE_SOURCES]]
 )
 

@@ -14,6 +14,23 @@ in vec4 v_light_space_pos;
 
 out vec4 frag_color;
 
+float sample_stylized_shadow(vec4 light_space_pos) {
+    vec3 proj = light_space_pos.xyz / light_space_pos.w;
+    proj = proj * 0.5 + 0.5;
+    if (proj.z > 1.0 || proj.x < 0.0 || proj.x > 1.0 || proj.y < 0.0 || proj.y > 1.0) return 1.0;
+    float bias = u_shadow_tint.w;
+    vec2 texel = 1.0 / vec2(textureSize(u_tex_shadow, 0));
+    float occ = 0.0;
+    for (int x = -1; x <= 1; ++x) {
+        for (int y = -1; y <= 1; ++y) {
+            float d = texture(u_tex_shadow, proj.xy + vec2(x, y) * texel).r;
+            occ += (proj.z - bias > d) ? 0.0 : 1.0;
+        }
+    }
+    float raw = occ / 9.0;
+    float soft = max(u_shadow_params.x, 0.001);
+    return smoothstep(0.5 - soft, 0.5 + soft, raw);
+}
 // [[ANCHOR:TOON_HELPERS]]
 
 void main() {
@@ -32,6 +49,7 @@ void main() {
     /* Cast shadow hook (populated in Phase 5 Step 5.2) */
     float cast_shadow = 1.0;
     // [[ANCHOR:CAST_SHADOW_EVAL]]
+    cast_shadow = sample_stylized_shadow(v_light_space_pos);
 
     /* SDF face shadow hook (populated in Phase 5 Step 5.3) */
     // [[ANCHOR:SDF_FACE_EVAL]]

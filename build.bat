@@ -10,6 +10,7 @@ set SOURCES=^
  src/mesh_primitives.c^
  src/asset_loader.c^
  src/ui_panel.c^
+ src/render_passes.c^
  REM [[ANCHOR:BAT_SOURCES]]
 
 REM Fast Windows MSVC build (run from x64 Native Tools Command Prompt)

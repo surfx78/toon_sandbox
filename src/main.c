@@ -10,6 +10,7 @@
 #include "mesh_primitives.h"
 #include "asset_loader.h"
 #include "ui_panel.h"
+#include "render_passes.h"
 // [[ANCHOR:MAIN_INCLUDES]]
 
 static struct {
@@ -20,7 +21,6 @@ static struct {
     float total_time;
     uint32_t frame_counter;
     bool paused;
-    HotShaderProgram toon_prog;
     double hotreload_accum;
     CameraLightRig rig;
     bool ui_wants_mouse;
@@ -28,6 +28,7 @@ static struct {
     SandboxMesh ground_mesh;
     int active_mesh;
     SandboxAssets assets;
+    SandboxRenderPasses passes;
     // [[ANCHOR:APP_STATE_FIELDS]]
 } state;
 
@@ -65,6 +66,7 @@ static void init(void) {
     assets_init_defaults(&state.assets);
     state.meshes[MESH_PRESET_GLTF] = assets_load_gltf_mesh("assets/models/character.glb");
     ui_init();
+    passes_init(&state.passes, sapp_width(), sapp_height());
     // [[ANCHOR:INIT_BODY]]
 }
 
@@ -85,7 +87,7 @@ static void frame(void) {
     state.hotreload_accum += dt;
     if (state.hotreload_accum >= 0.25) {
         state.hotreload_accum = 0.0;
-        hotreload_poll_and_swap(&state.toon_prog, false);
+        passes_poll_hotreload(&state.passes, ui_state.request_force_reload);
         // [[ANCHOR:POLL_EXTRA_SHADERS]]
     }
     rig_update_uniforms(&state.rig, &state.uber, (h > 0.0f) ? (w / h) : 1.0f);
@@ -99,13 +101,8 @@ static void frame(void) {
     // [[ANCHOR:FRAME_UPDATE]]
 
     // [[ANCHOR:FRAME_PASSES_START]]
-    sg_begin_pass(&(sg_pass){
-        .action = state.default_pass_action,
-        .swapchain = sglue_swapchain()
-    });
-    ui_render();
-    // [[ANCHOR:MAIN_PASS_DRAW]]
-    sg_end_pass();
+    // [[ANCHOR:COMPUTE_DISPATCH_HOOK]]
+    passes_execute(&state.passes, &state.uber, &state.meshes[state.active_mesh], &state.ground_mesh, &state.assets, state.samplers);
     // [[ANCHOR:FRAME_PASSES_END]]
 
     sg_commit();
@@ -119,11 +116,11 @@ static void event(const sapp_event* ev) {
 }
 
 static void cleanup(void) {
-    hotreload_destroy(&state.toon_prog);
     for (int i = 0; i < MESH_PRESET_COUNT; ++i) mesh_destroy(&state.meshes[i]);
     mesh_destroy(&state.ground_mesh);
     assets_destroy(&state.assets);
     ui_shutdown();
+    passes_destroy(&state.passes);
     // [[ANCHOR:CLEANUP_BODY]]
     sg_shutdown();
 }
