@@ -6,6 +6,7 @@
 #include "sandbox_types.h"
 #include <string.h>
 #include "shader_hotreload.h"
+#include "camera_rig.h"
 // [[ANCHOR:MAIN_INCLUDES]]
 
 static struct {
@@ -18,6 +19,8 @@ static struct {
     bool paused;
     HotShaderProgram toon_prog;
     double hotreload_accum;
+    CameraLightRig rig;
+    bool ui_wants_mouse;
     // [[ANCHOR:APP_STATE_FIELDS]]
 } state;
 
@@ -47,6 +50,7 @@ static void init(void) {
     state.samplers[SMP_SLOT_LINEAR_REPEAT] = sg_make_sampler(&(sg_sampler_desc){ .min_filter = SG_FILTER_LINEAR,  .mag_filter = SG_FILTER_LINEAR,  .wrap_u = SG_WRAP_REPEAT,        .wrap_v = SG_WRAP_REPEAT });
     state.samplers[SMP_SLOT_LINEAR_CLAMP]  = sg_make_sampler(&(sg_sampler_desc){ .min_filter = SG_FILTER_LINEAR,  .mag_filter = SG_FILTER_LINEAR,  .wrap_u = SG_WRAP_CLAMP_TO_EDGE, .wrap_v = SG_WRAP_CLAMP_TO_EDGE });
     state.samplers[SMP_SLOT_NEAREST_CLAMP] = sg_make_sampler(&(sg_sampler_desc){ .min_filter = SG_FILTER_NEAREST, .mag_filter = SG_FILTER_NEAREST, .wrap_u = SG_WRAP_CLAMP_TO_EDGE, .wrap_v = SG_WRAP_CLAMP_TO_EDGE });
+    rig_init(&state.rig);
     // [[ANCHOR:INIT_BODY]]
 }
 
@@ -70,6 +74,7 @@ static void frame(void) {
         hotreload_poll_and_swap(&state.toon_prog, false);
         // [[ANCHOR:POLL_EXTRA_SHADERS]]
     }
+    rig_update_uniforms(&state.rig, &state.uber, (h > 0.0f) ? (w / h) : 1.0f);
     // [[ANCHOR:FRAME_UPDATE]]
 
     // [[ANCHOR:FRAME_PASSES_START]]
@@ -86,6 +91,7 @@ static void frame(void) {
 
 static void event(const sapp_event* ev) {
     (void)ev;
+    rig_handle_event(&state.rig, ev, state.ui_wants_mouse);
     // [[ANCHOR:EVENT_BODY]]
 }
 

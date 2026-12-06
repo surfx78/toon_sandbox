@@ -8,6 +8,7 @@ set(SANDBOX_SOURCES
     src/sokol_impl.c
     src/main.c
     src/shader_hotreload.c
+    src/camera_rig.c
     # [[ANCHOR:CMAKE_SOURCES]]
 )
 
