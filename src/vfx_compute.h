@@ -17,6 +17,8 @@ typedef struct {
     sg_buffer sbuf[SBUF_SLOT_COUNT]; /* 0=Particles/Ribbons, 1=Scratch, 2=Custom 3D VFX Mesh */
     HotShaderProgram particle_cs;
     HotShaderProgram particle_draw;
+    sg_image proc2d_img; /* Slot 6 Compute Storage Image (256x256) */
+    HotShaderProgram proc2d_cs;
     // [[ANCHOR:VFX_STATE_FIELDS]]
 } SandboxVfxCompute;
 

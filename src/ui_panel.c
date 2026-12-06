@@ -110,6 +110,14 @@ void ui_build_frame(SandboxUiState* ui) {
             }
             nk_tree_pop(ctx);
         }
+        if (nk_tree_push(ctx, NK_TREE_TAB, "2D/3D Compute VFX", NK_MINIMIZED)) {
+            nk_layout_row_dynamic(ctx, 20, 1);
+            int vfx_on = u->debug_params[2] > 0.5f ? 1 : 0;
+            nk_checkbox_label(ctx, "Enable Compute VFX Composite", &vfx_on);
+            u->debug_params[2] = (float)vfx_on;
+            nk_property_float(ctx, "Impact Frame Mix", 0.0f, &u->debug_params[3], 1.0f, 0.05f, 0.02f);
+            nk_tree_pop(ctx);
+        }
         // [[ANCHOR:UI_EXTRA_TABS]]
     }
     nk_end(ctx);

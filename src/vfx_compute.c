@@ -64,6 +64,11 @@ void vfx_init(SandboxVfxCompute* vfx) {
 
     hotreload_init_compute(&vfx->particle_cs,   "vfx_particles_cs",   "shaders/vfx_particles.comp", build_compute_pip, "vfx_particles_cs_pip");
     hotreload_init_program(&vfx->particle_draw, "vfx_particles_draw", "shaders/vfx_particles.vert", "shaders/vfx_particles.frag", build_particle_draw_pip, NULL);
+    vfx->proc2d_img = sg_make_image(&(sg_image_desc){
+        .width = 256, .height = 256, .pixel_format = SG_PIXELFORMAT_RGBA8,
+        .usage = SG_USAGE_IMMUTABLE, .label = "compute_storage_img_slot6"
+    });
+    hotreload_init_compute(&vfx->proc2d_cs, "vfx_proc2d_cs", "shaders/vfx_proc2d.comp", build_compute_pip, "vfx_proc2d_cs_pip");
     // [[ANCHOR:VFX_INIT_EXTRA]]
 }
 
@@ -86,6 +91,14 @@ void vfx_dispatch_compute(SandboxVfxCompute* vfx, const UberUniforms* uber) {
         sg_dispatch(VFX_PARTICLE_COUNT / 64, 1, 1);
     }
 
+    if (vfx->proc2d_cs.pipeline.id != SG_INVALID_ID) {
+        sg_apply_pipeline(vfx->proc2d_cs.pipeline);
+        sg_apply_uniforms(UB_SLOT_UBER, &u_range);
+        sg_bindings ibind = {0};
+        ibind.images[TEX_SLOT_COMPUTE_IMG] = vfx->proc2d_img;
+        sg_apply_bindings(&ibind);
+        sg_dispatch(256 / 16, 256 / 16, 1);
+    }
     // [[ANCHOR:VFX_COMPUTE_2D_DISPATCH]]
 
     sg_end_pass();
@@ -108,5 +121,7 @@ void vfx_destroy(SandboxVfxCompute* vfx) {
     hotreload_destroy(&vfx->particle_cs);
     hotreload_destroy(&vfx->particle_draw);
     for (int i = 0; i < SBUF_SLOT_COUNT; ++i) sg_destroy_buffer(vfx->sbuf[i]);
+    hotreload_destroy(&vfx->proc2d_cs);
+    sg_destroy_image(vfx->proc2d_img);
     // [[ANCHOR:VFX_DESTROY_EXTRA]]
 }
