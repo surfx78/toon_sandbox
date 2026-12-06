@@ -53,6 +53,15 @@ void main() {
 
     /* SDF face shadow hook (populated in Phase 5 Step 5.3) */
     // [[ANCHOR:SDF_FACE_EVAL]]
+    if (u_shadow_params.w > 0.5) {
+        /* Character front (+Z) & right (+X) SDF face threshold sampling */
+        vec2 l_xz = normalize(vec2(L.x, L.z) + vec2(1e-5));
+        bool flip_x = (l_xz.x < 0.0);
+        vec2 sdf_uv = vec2(flip_x ? (1.0 - v_uv.x) : v_uv.x, v_uv.y);
+        float sdf_thresh = texture(u_tex_mask, sdf_uv).r;
+        float face_dot = dot(vec2(0.0, 1.0), l_xz) * 0.5 + 0.5;
+        lit_band = smoothstep(sdf_thresh - feather, sdf_thresh + feather, face_dot);
+    }
 
     float shade_factor = lit_band * cast_shadow;
     vec3 light_term;
@@ -72,7 +81,12 @@ void main() {
     // [[ANCHOR:TOON_LIGHTING_END]]
 
     // [[ANCHOR:DEBUG_VIEWS_START]]
-    // Debug views added in Phase 5 Step 5.3
+    int dbg_mode = int(u_debug_params.x + 0.5);
+    if      (dbg_mode == 1) { final_rgb = N * 0.5 + 0.5; }                                /* World Normals */
+    else if (dbg_mode == 2) { final_rgb = v_color.rgb; }                                  /* Vertex Colors */
+    else if (dbg_mode == 3) { final_rgb = vec3(v_uv, 0.0); }                              /* UVs */
+    else if (dbg_mode == 4) { float z = gl_FragCoord.z; final_rgb = vec3(pow(z, 16.0)); } /* Depth */
+    else if (dbg_mode == 5) { final_rgb = vec3(cast_shadow); }                            /* Raw Shadow Map */
     // [[ANCHOR:DEBUG_VIEWS_END]]
 
     frag_color = vec4(final_rgb, 1.0);
