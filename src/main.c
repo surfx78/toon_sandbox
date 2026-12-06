@@ -3,11 +3,18 @@
 #include "sokol_log.h"
 #include "sokol_glue.h"
 #include "sokol_time.h"
+#include "sandbox_types.h"
+#include <string.h>
 // [[ANCHOR:MAIN_INCLUDES]]
 
 static struct {
     sg_pass_action default_pass_action;
     uint64_t last_time;
+    UberUniforms uber;
+    sg_sampler samplers[SMP_SLOT_COUNT];
+    float total_time;
+    uint32_t frame_counter;
+    bool paused;
     // [[ANCHOR:APP_STATE_FIELDS]]
 } state;
 
@@ -24,12 +31,36 @@ static void init(void) {
         .colors[0] = { .load_action = SG_LOADACTION_CLEAR, .clear_value = { 0.10f, 0.11f, 0.14f, 1.0f } }
     };
     state.last_time = stm_now();
+    memset(&state.uber, 0, sizeof(state.uber));
+    state.uber.time_params[3]    = 1.0f; /* time_scale */
+    state.uber.light_dir[0]      = 0.5f; state.uber.light_dir[1] = 0.8f; state.uber.light_dir[2] = 0.3f;
+    state.uber.light_color[0]    = 1.0f; state.uber.light_color[1] = 0.98f; state.uber.light_color[2] = 0.94f; state.uber.light_color[3] = 1.0f;
+    state.uber.shadow_tint[0]    = 0.25f; state.uber.shadow_tint[1] = 0.28f; state.uber.shadow_tint[2] = 0.45f; state.uber.shadow_tint[3] = 0.002f;
+    state.uber.shadow_params[0]  = 0.02f; state.uber.shadow_params[1] = 0.85f;
+    state.uber.toon_params[0]    = 0.15f; state.uber.toon_params[1] = 0.04f; state.uber.toon_params[2] = 3.5f; state.uber.toon_params[3] = 0.65f;
+    state.uber.outline_params[0] = 0.025f; state.uber.outline_params[1] = 0.5f; state.uber.outline_params[2] = (float)OUTLINE_MODE_INVERTED_HULL; state.uber.outline_params[3] = 0.25f;
+    state.uber.outline_color[0]  = 0.06f; state.uber.outline_color[1] = 0.04f; state.uber.outline_color[2] = 0.08f; state.uber.outline_color[3] = 1.0f;
+
+    state.samplers[SMP_SLOT_LINEAR_REPEAT] = sg_make_sampler(&(sg_sampler_desc){ .min_filter = SG_FILTER_LINEAR,  .mag_filter = SG_FILTER_LINEAR,  .wrap_u = SG_WRAP_REPEAT,        .wrap_v = SG_WRAP_REPEAT });
+    state.samplers[SMP_SLOT_LINEAR_CLAMP]  = sg_make_sampler(&(sg_sampler_desc){ .min_filter = SG_FILTER_LINEAR,  .mag_filter = SG_FILTER_LINEAR,  .wrap_u = SG_WRAP_CLAMP_TO_EDGE, .wrap_v = SG_WRAP_CLAMP_TO_EDGE });
+    state.samplers[SMP_SLOT_NEAREST_CLAMP] = sg_make_sampler(&(sg_sampler_desc){ .min_filter = SG_FILTER_NEAREST, .mag_filter = SG_FILTER_NEAREST, .wrap_u = SG_WRAP_CLAMP_TO_EDGE, .wrap_v = SG_WRAP_CLAMP_TO_EDGE });
     // [[ANCHOR:INIT_BODY]]
 }
 
 static void frame(void) {
     double dt = stm_sec(stm_laptime(&state.last_time));
     (void)dt;
+    float scaled_dt = state.paused ? 0.0f : (float)(dt * state.uber.time_params[3]);
+    state.total_time += scaled_dt;
+    state.frame_counter++;
+    float w = (float)sapp_width();
+    float h = (float)sapp_height();
+    state.uber.viewport[0] = w; state.uber.viewport[1] = h;
+    state.uber.viewport[2] = (w > 0.0f) ? (1.0f / w) : 0.0f;
+    state.uber.viewport[3] = (h > 0.0f) ? (1.0f / h) : 0.0f;
+    state.uber.time_params[0] = state.total_time;
+    state.uber.time_params[1] = scaled_dt;
+    state.uber.time_params[2] = (float)state.frame_counter;
     // [[ANCHOR:FRAME_UPDATE]]
 
     // [[ANCHOR:FRAME_PASSES_START]]
