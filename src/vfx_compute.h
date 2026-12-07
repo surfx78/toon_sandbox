@@ -4,7 +4,7 @@
 #include "shader_hotreload.h"
 #include "asset_loader.h"
 
-#define VFX_PARTICLE_COUNT 4096
+#define VFX_PARTICLE_COUNT 256
 
 /* 64-byte aligned GPU particle record (std430) */
 typedef struct {

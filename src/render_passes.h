@@ -5,8 +5,25 @@
 #include "mesh_primitives.h"
 #include "asset_loader.h"
 #include "vfx_compute.h"
+#include "gltf_model.h"
 
 #define SHADOW_MAP_SIZE 2048
+
+typedef struct SceneProp {
+    const SandboxMesh* mesh;
+    float pos[3];
+    float rot_y;
+    float rot_x;
+    float scale;
+} SceneProp;
+
+typedef struct GltfProp {
+    const GltfModel* model;
+    float pos[3];
+    float rot_y;
+    float rot_x;
+    float scale;
+} GltfProp;
 
 typedef struct {
     /* Shadow Pass (Slot 4) */
@@ -39,6 +56,8 @@ typedef struct {
     sg_view scene_depth_att_view;
     sg_view scene_color_tex_view;
     SandboxVfxCompute* external_vfx;
+    HotShaderProgram grass_prog;
+    sg_pipeline toon_ds_pip;
     // [[ANCHOR:RENDER_PASSES_FIELDS]]
 } SandboxRenderPasses;
 
@@ -46,6 +65,8 @@ void passes_init(SandboxRenderPasses* rp, int fb_w, int fb_h);
 void passes_resize(SandboxRenderPasses* rp, int fb_w, int fb_h);
 void passes_poll_hotreload(SandboxRenderPasses* rp, bool force);
 void passes_execute(SandboxRenderPasses* rp, const UberUniforms* uber,
-                    const SandboxMesh* active_mesh, const SandboxMesh* ground,
+                    const SceneProp* props, int prop_count,
+                    const GltfProp* gltf_props, int gltf_count,
+                    const SandboxMesh* ground, const SandboxMesh* grass,
                     const SandboxAssets* assets, const sg_sampler samplers[SMP_SLOT_COUNT]);
 void passes_destroy(SandboxRenderPasses* rp);

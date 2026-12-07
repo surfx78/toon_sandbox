@@ -204,7 +204,9 @@ void main() {
     vec3 L = normalize(u_light_dir.xyz);
     vec3 V = normalize(u_camera_pos.xyz - v_world_pos);
 
-    vec3 albedo   = texture(u_tex_albedo, v_uv).rgb * v_color.rgb;
+    vec4 albedo_tex = texture(u_tex_albedo, v_uv);
+    if (albedo_tex.a < 0.25) discard;
+    vec3 albedo     = albedo_tex.rgb * v_color.rgb;
     vec4 mat_mask = texture(u_tex_mask, v_uv);
 
     float ndotl       = dot(N, L);

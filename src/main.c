@@ -10,6 +10,7 @@
 #include "camera_rig.h"
 #include "mesh_primitives.h"
 #include "asset_loader.h"
+#include "gltf_model.h"
 #include "ui_panel.h"
 #include "render_passes.h"
 #include "vfx_compute.h"
@@ -19,6 +20,40 @@ extern void* __stdcall wglGetProcAddress(const char* name);
 typedef int (__stdcall *PFNWGLSWAPINTERVALEXTPROC)(int);
 extern void __stdcall glEnable(unsigned int cap);
 #endif
+typedef enum {
+    NAT_TREE_COMMON_1 = 0,
+    NAT_TREE_COMMON_3,
+    NAT_TREE_COMMON_5,
+    NAT_TREE_PINE_1,
+    NAT_TREE_PINE_3,
+    NAT_TREE_TWISTED_1,
+    NAT_TREE_TWISTED_2,
+    NAT_BUSH_COMMON,
+    NAT_BUSH_FLOWERS,
+    NAT_ROCK_1,
+    NAT_ROCK_2,
+    NAT_ROCK_3,
+    NAT_PATH_WIDE,
+    NAT_PATH_SMALL_1,
+    NAT_PATH_SMALL_2,
+    NAT_FLOWER_3,
+    NAT_FLOWER_4,
+    NAT_FERN_1,
+    NAT_MUSHROOM_COMMON,
+    NAT_MUSHROOM_SHELF,
+    NAT_PEBBLE_1,
+    NAT_ASSET_COUNT
+} NatureAssetId;
+
+static const char* g_nature_files[NAT_ASSET_COUNT] = {
+    "CommonTree_1.gltf", "CommonTree_3.gltf", "CommonTree_5.gltf",
+    "Pine_1.gltf", "Pine_3.gltf", "TwistedTree_1.gltf", "TwistedTree_2.gltf",
+    "Bush_Common.gltf", "Bush_Common_Flowers.gltf",
+    "Rock_Medium_1.gltf", "Rock_Medium_2.gltf", "Rock_Medium_3.gltf",
+    "RockPath_Round_Wide.gltf", "RockPath_Round_Small_1.gltf", "RockPath_Round_Small_2.gltf",
+    "Flower_3_Group.gltf", "Flower_4_Group.gltf", "Fern_1.gltf",
+    "Mushroom_Common.gltf", "Mushroom_Laetiporus.gltf", "Pebble_Round_1.gltf"
+};
 // [[ANCHOR:MAIN_INCLUDES]]
 
 static struct {
@@ -34,6 +69,8 @@ static struct {
     bool ui_wants_mouse;
     SandboxMesh meshes[MESH_PRESET_COUNT];
     SandboxMesh ground_mesh;
+    SandboxMesh grass_mesh;
+    GltfModel nature[NAT_ASSET_COUNT];
     int active_mesh;
     SandboxAssets assets;
     SandboxRenderPasses passes;
@@ -77,6 +114,8 @@ static void init(void) {
     state.uber.play[3][0] = 1.0f;  state.uber.play[3][1] = 0.72f; state.uber.play[3][2] = 0.0f; state.uber.play[3][3] = 0.0f;
     /* Comic Dot Ink Color RGBA: play[4] = (r, g, b, color_mix) */
     state.uber.play[4][0] = 0.88f; state.uber.play[4][1] = 0.14f; state.uber.play[4][2] = 0.36f; state.uber.play[4][3] = 1.0f;
+    /* Meadow & Grass: play[5] = (wind_strength, wind_speed, show_grass, dusk_mood) */
+    state.uber.play[5][0] = 0.24f; state.uber.play[5][1] = 1.8f;  state.uber.play[5][2] = 1.0f; state.uber.play[5][3] = 0.58f;
 
     state.samplers[SMP_SLOT_LINEAR_REPEAT] = sg_make_sampler(&(sg_sampler_desc){ .min_filter = SG_FILTER_LINEAR,  .mag_filter = SG_FILTER_LINEAR,  .wrap_u = SG_WRAP_REPEAT,        .wrap_v = SG_WRAP_REPEAT });
     state.samplers[SMP_SLOT_LINEAR_CLAMP]  = sg_make_sampler(&(sg_sampler_desc){ .min_filter = SG_FILTER_LINEAR,  .mag_filter = SG_FILTER_LINEAR,  .wrap_u = SG_WRAP_CLAMP_TO_EDGE, .wrap_v = SG_WRAP_CLAMP_TO_EDGE });
@@ -84,8 +123,21 @@ static void init(void) {
     rig_init(&state.rig);
     state.meshes[MESH_PRESET_SPHERE] = mesh_create_uv_sphere(32, 48, 0.85f);
     state.meshes[MESH_PRESET_TORUS]  = mesh_create_torus(48, 24, 0.75f, 0.28f);
-    state.ground_mesh = mesh_create_ground_plane(4.0f, -1.0f);
-    state.active_mesh = MESH_PRESET_SPHERE;
+    state.meshes[MESH_PRESET_CUBE]   = mesh_create_cube(1.20f);
+    state.ground_mesh = mesh_create_ground_plane(9.0f, -1.0f);
+    state.grass_mesh  = mesh_create_grass_field(6000, 7.5f, -1.0f);
+    state.active_mesh = MESH_PRESET_NATURE_MIX;
+    {
+        int loaded_nat = 0;
+        for (int i = 0; i < NAT_ASSET_COUNT; ++i) {
+            char npath[512];
+            snprintf(npath, sizeof(npath), "assets/nature/%s", g_nature_files[i]);
+            state.nature[i] = gltf_model_load(npath, state.assets.albedo_view);
+            if (state.nature[i].valid) loaded_nat++;
+        }
+        printf("[sandbox] Loaded %d/%d Stylized Nature MegaKit models\n", loaded_nat, NAT_ASSET_COUNT);
+        fflush(stdout);
+    }
     assets_init_defaults(&state.assets);
     state.meshes[MESH_PRESET_GLTF] = assets_load_gltf_mesh("assets/models/character.glb");
     ui_init();
@@ -144,7 +196,77 @@ static void frame(void) {
     // [[ANCHOR:FRAME_PASSES_START]]
     // [[ANCHOR:COMPUTE_DISPATCH_HOOK]]
     vfx_dispatch_compute(&state.vfx, &state.uber);
-    passes_execute(&state.passes, &state.uber, &state.meshes[state.active_mesh], &state.ground_mesh, &state.assets, state.samplers);
+    SceneProp props[4];
+    int prop_count = 0;
+    GltfProp gprops[48];
+    int gcount = 0;
+    const SandboxMesh* active_grass = NULL;
+
+    if (state.active_mesh == MESH_PRESET_NATURE_MIX) {
+        active_grass = &state.grass_mesh;
+        props[prop_count++] = (SceneProp){ .mesh = &state.meshes[MESH_PRESET_SPHERE], .pos = {-1.35f, -0.15f,  0.35f}, .scale = 1.0f };
+        props[prop_count++] = (SceneProp){ .mesh = &state.meshes[MESH_PRESET_TORUS],  .pos = { 1.45f, -0.50f,  0.65f}, .rot_y = -0.45f, .rot_x = 0.55f, .scale = 1.0f };
+        props[prop_count++] = (SceneProp){ .mesh = &state.meshes[MESH_PRESET_CUBE],   .pos = { 0.15f, -0.40f, -1.55f}, .rot_y =  0.42f, .scale = 1.0f };
+        /* Framing trees */
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_COMMON_1],  .pos = {-4.5f, -1.03f, -3.2f}, .rot_y =  0.4f, .scale = 1.05f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_COMMON_3],  .pos = { 4.4f, -1.03f, -2.5f}, .rot_y = -1.1f, .scale = 1.10f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_PINE_1],    .pos = {-1.9f, -1.03f, -5.2f}, .rot_y =  0.8f, .scale = 1.15f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_PINE_3],    .pos = { 2.3f, -1.03f, -5.0f}, .rot_y = -0.5f, .scale = 1.05f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_TWISTED_1], .pos = {-5.3f, -1.03f,  1.2f}, .rot_y =  1.7f, .scale = 0.95f };
+        /* Flowering bushes & mossy boulders */
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_BUSH_FLOWERS],   .pos = {-2.8f, -1.00f, -1.8f}, .rot_y =  0.3f, .scale = 1.05f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_BUSH_COMMON],    .pos = { 3.2f, -1.00f, -0.9f}, .rot_y = -0.9f, .scale = 1.00f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_BUSH_FLOWERS],   .pos = { 3.0f, -1.00f,  2.1f}, .rot_y =  2.1f, .scale = 0.90f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_ROCK_1],         .pos = {-3.2f, -1.04f,  1.4f}, .rot_y =  0.6f, .scale = 1.10f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_ROCK_2],         .pos = { 2.7f, -1.04f, -2.6f}, .rot_y = -1.4f, .scale = 1.00f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_ROCK_3],         .pos = {-0.9f, -1.04f, -3.2f}, .rot_y =  0.9f, .scale = 0.95f };
+        /* Wildflowers, ferns, mushrooms & stone stepping path */
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FLOWER_3],       .pos = {-2.3f, -1.00f,  1.5f}, .rot_y =  0.5f, .scale = 1.15f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FLOWER_3],       .pos = { 0.8f, -1.00f,  2.1f}, .rot_y =  1.8f, .scale = 1.10f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FLOWER_4],       .pos = { 2.2f, -1.00f, -0.1f}, .rot_y = -0.7f, .scale = 1.15f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FLOWER_4],       .pos = {-2.8f, -1.00f, -0.4f}, .rot_y =  2.4f, .scale = 1.05f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FERN_1],         .pos = {-3.5f, -1.00f, -1.0f}, .rot_y =  0.2f, .scale = 1.10f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FERN_1],         .pos = { 3.4f, -1.00f, -1.8f}, .rot_y =  1.6f, .scale = 1.05f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_MUSHROOM_COMMON],.pos = {-2.9f, -1.00f,  1.9f}, .rot_y =  0.4f, .scale = 1.15f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_MUSHROOM_SHELF], .pos = { 2.2f, -1.00f, -2.1f}, .rot_y = -0.6f, .scale = 1.10f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_PATH_WIDE],      .pos = { 0.0f, -0.99f,  2.6f}, .rot_y =  0.1f, .scale = 1.10f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_PATH_SMALL_1],   .pos = {-0.2f, -0.99f,  1.5f}, .rot_y = -0.3f, .scale = 1.05f };
+    } else if (state.active_mesh == MESH_PRESET_FOREST) {
+        active_grass = &state.grass_mesh;
+        /* Pure Stylized Nature MegaKit clearing */
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_ROCK_1],         .pos = {-0.7f, -1.04f, -0.6f}, .rot_y =  0.5f, .scale = 1.35f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_ROCK_3],         .pos = { 0.6f, -1.04f, -1.1f}, .rot_y = -1.2f, .scale = 1.10f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_MUSHROOM_COMMON],.pos = {-1.3f, -1.00f,  0.1f}, .rot_y =  0.7f, .scale = 1.35f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_MUSHROOM_SHELF], .pos = { 1.1f, -1.00f, -0.5f}, .rot_y = -0.4f, .scale = 1.25f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_PATH_WIDE],      .pos = { 0.2f, -0.99f,  2.9f}, .rot_y =  0.2f, .scale = 1.15f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_PATH_SMALL_1],   .pos = {-0.1f, -0.99f,  1.7f}, .rot_y = -0.3f, .scale = 1.10f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_PATH_SMALL_2],   .pos = { 0.3f, -0.99f,  0.6f}, .rot_y =  0.5f, .scale = 1.05f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_COMMON_1],  .pos = {-3.8f, -1.03f, -2.4f}, .rot_y =  0.3f, .scale = 1.10f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_COMMON_5],  .pos = { 3.6f, -1.03f, -2.2f}, .rot_y = -0.8f, .scale = 1.15f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_TWISTED_1], .pos = {-4.3f, -1.03f,  1.3f}, .rot_y =  1.2f, .scale = 1.05f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_TWISTED_2], .pos = { 4.2f, -1.03f,  1.5f}, .rot_y = -1.6f, .scale = 1.00f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_PINE_1],    .pos = {-1.4f, -1.03f, -4.6f}, .rot_y =  0.9f, .scale = 1.20f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_PINE_3],    .pos = { 1.9f, -1.03f, -4.4f}, .rot_y = -0.4f, .scale = 1.15f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_BUSH_FLOWERS],   .pos = {-2.2f, -1.00f, -1.6f}, .rot_y =  0.6f, .scale = 1.15f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_BUSH_FLOWERS],   .pos = { 2.3f, -1.00f, -1.2f}, .rot_y = -1.1f, .scale = 1.10f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_BUSH_COMMON],    .pos = {-2.6f, -1.00f,  1.8f}, .rot_y =  2.0f, .scale = 1.00f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_BUSH_COMMON],    .pos = { 2.5f, -1.00f,  2.0f}, .rot_y =  0.4f, .scale = 0.95f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FLOWER_3],       .pos = {-1.5f, -1.00f,  1.3f}, .rot_y =  0.2f, .scale = 1.25f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FLOWER_4],       .pos = { 1.4f, -1.00f,  1.1f}, .rot_y =  1.4f, .scale = 1.25f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FLOWER_3],       .pos = { 0.1f, -1.00f, -2.3f}, .rot_y =  2.5f, .scale = 1.20f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FERN_1],         .pos = {-1.8f, -1.00f, -0.4f}, .rot_y = -0.5f, .scale = 1.20f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FERN_1],         .pos = { 1.8f, -1.00f, -0.2f}, .rot_y =  1.3f, .scale = 1.15f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_PEBBLE_1],       .pos = { 0.9f, -1.00f,  1.9f}, .rot_y =  0.8f, .scale = 1.20f };
+    } else if (state.active_mesh == MESH_PRESET_MEADOW) {
+        active_grass = &state.grass_mesh;
+        props[prop_count++] = (SceneProp){ .mesh = &state.meshes[MESH_PRESET_SPHERE], .pos = {-1.35f, -0.15f,  0.35f}, .scale = 1.0f };
+        props[prop_count++] = (SceneProp){ .mesh = &state.meshes[MESH_PRESET_TORUS],  .pos = { 1.45f, -0.50f,  0.65f}, .rot_y = -0.45f, .rot_x = 0.55f, .scale = 1.0f };
+        props[prop_count++] = (SceneProp){ .mesh = &state.meshes[MESH_PRESET_CUBE],   .pos = { 0.15f, -0.40f, -1.55f}, .rot_y =  0.42f, .scale = 1.0f };
+    } else {
+        float rest_y = (state.active_mesh == MESH_PRESET_SPHERE) ? -0.15f : ((state.active_mesh == MESH_PRESET_CUBE) ? -0.40f : -0.50f);
+        props[prop_count++] = (SceneProp){ .mesh = &state.meshes[state.active_mesh], .pos = {0.0f, rest_y, 0.0f}, .scale = 1.0f };
+    }
+    passes_execute(&state.passes, &state.uber, props, prop_count, gprops, gcount, &state.ground_mesh, active_grass, &state.assets, state.samplers);
     // [[ANCHOR:FRAME_PASSES_END]]
 
     sg_commit();
@@ -172,6 +294,9 @@ static void event(const sapp_event* ev) {
 static void cleanup(void) {
     for (int i = 0; i < MESH_PRESET_COUNT; ++i) mesh_destroy(&state.meshes[i]);
     mesh_destroy(&state.ground_mesh);
+    mesh_destroy(&state.grass_mesh);
+    for (int i = 0; i < NAT_ASSET_COUNT; ++i) gltf_model_destroy(&state.nature[i]);
+    gltf_texture_cache_destroy();
     assets_destroy(&state.assets);
     ui_shutdown();
     passes_destroy(&state.passes);

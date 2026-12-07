@@ -5,13 +5,14 @@
 
 void rig_init(CameraLightRig* rig) {
     memset(rig, 0, sizeof(*rig));
-    rig->yaw = 0.6f;
-    rig->pitch = 0.25f;
-    rig->distance = 3.5f;
+    rig->target[1] = -0.40f;
+    rig->yaw = 0.42f;
+    rig->pitch = 0.34f;
+    rig->distance = 7.4f;
     rig->fov_deg = 45.0f;
     rig->light_azimuth = 0.8f;
     rig->light_elevation = 0.7f;
-    rig->light_ortho_extent = 4.0f;
+    rig->light_ortho_extent = 10.5f;
 }
 
 void rig_handle_event(CameraLightRig* rig, const sapp_event* ev, bool ui_captured_mouse) {

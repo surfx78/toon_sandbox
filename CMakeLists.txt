@@ -11,6 +11,7 @@ set(SANDBOX_SOURCES
     src/camera_rig.c
     src/mesh_primitives.c
     src/asset_loader.c
+    src/gltf_model.c
     src/ui_panel.c
     src/render_passes.c
     src/vfx_compute.c

@@ -32,16 +32,33 @@ static sg_pipeline build_particle_draw_pip(sg_shader shd, void* ud) {
 void vfx_init(SandboxVfxCompute* vfx) {
     memset(vfx, 0, sizeof(*vfx));
     GpuParticle* init_data = (GpuParticle*)calloc(VFX_PARTICLE_COUNT, sizeof(GpuParticle));
+    uint32_t rng = 0x7F4A7C15u;
     for (int i = 0; i < VFX_PARTICLE_COUNT; ++i) {
-        float a = (float)i * 0.17f;
-        float r = 1.0f + (float)(i % 64) * 0.022f;
-        init_data[i].pos_life[0] = cosf(a) * r;
-        init_data[i].pos_life[1] = -0.8f + (float)(i % 100) * 0.02f;
-        init_data[i].pos_life[2] = sinf(a) * r;
-        init_data[i].pos_life[3] = (float)(i % 100) / 100.0f;
-        init_data[i].vel_size[1] = 0.6f + (float)(i % 17) * 0.05f;
-        init_data[i].vel_size[3] = 10.0f;
-        init_data[i].color[0] = 1.0f; init_data[i].color[1] = 0.45f; init_data[i].color[2] = 0.15f; init_data[i].color[3] = 1.0f;
+        rng = rng * 1664525u + 1013904223u; float rx = (float)((rng >> 8) & 0xFFFFFFu) / 16777216.0f;
+        rng = rng * 1664525u + 1013904223u; float ry = (float)((rng >> 8) & 0xFFFFFFu) / 16777216.0f;
+        rng = rng * 1664525u + 1013904223u; float rz = (float)((rng >> 8) & 0xFFFFFFu) / 16777216.0f;
+        rng = rng * 1664525u + 1013904223u; float rp = (float)((rng >> 8) & 0xFFFFFFu) / 16777216.0f;
+        float x = (rx * 2.0f - 1.0f) * 6.2f;
+        float y = -0.68f + ry * 1.95f;
+        float z = (rz * 2.0f - 1.0f) * 6.2f;
+        init_data[i].pos_life[0] = x;
+        init_data[i].pos_life[1] = y;
+        init_data[i].pos_life[2] = z;
+        init_data[i].pos_life[3] = rp * 6.2831853f; /* Blink phase */
+        init_data[i].vel_size[0] = (rp - 0.5f) * 0.4f;
+        init_data[i].vel_size[1] = (ry - 0.5f) * 0.2f;
+        init_data[i].vel_size[2] = (rx - 0.5f) * 0.4f;
+        init_data[i].vel_size[3] = 13.0f + rp * 11.0f; /* Glow halo size */
+        /* Warm bioluminescent chartreuse & amber-gold firefly tones */
+        init_data[i].color[0] = 0.85f + rp * 0.15f;
+        init_data[i].color[1] = 0.96f - rp * 0.10f;
+        init_data[i].color[2] = 0.28f + (1.0f - rp) * 0.14f;
+        init_data[i].color[3] = 1.0f;
+        /* Home anchor + unique blink frequency */
+        init_data[i].extra[0] = x;
+        init_data[i].extra[1] = y;
+        init_data[i].extra[2] = z;
+        init_data[i].extra[3] = 0.85f + rp * 1.35f;
     }
 
     /* Slot 0: Compute Storage Buffer directly readable in vertex/render pass */

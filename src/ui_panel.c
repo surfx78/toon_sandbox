@@ -56,7 +56,7 @@ void ui_build_frame(SandboxUiState* ui) {
         nk_property_float(ctx, "Time Scale", 0.0f, &u->time_params[3], 3.0f, 0.05f, 0.02f);
 
         /* Mesh & Ramp Switcher */
-        static const char* mesh_names[] = { "UV Sphere", "Torus", "Character (.glb)" };
+        static const char* mesh_names[] = { "Nature + Primitives Meadow", "Enchanted Forest Clearing", "Primitive Meadow", "UV Sphere (Studio)", "Torus (Studio)", "Stylized Cube (Studio)", "Character (.glb)" };
         static const char* ramp_names[] = { "Hard 2-Tone", "Soft 3-Band", "Anime Warm Shift" };
         static const char* debug_names[] = { "Final", "World Normals", "Vertex Colors", "UVs", "Depth", "Raw Shadow Map" };
         static const char* outline_names[] = { "Off", "Inverted-Hull", "Screen-Space", "Both" };
@@ -117,11 +117,11 @@ void ui_build_frame(SandboxUiState* ui) {
             u->debug_params[2] = (float)vfx_on;
             nk_property_float(ctx, "Impact Frame Mix", 0.0f, &u->debug_params[3], 1.0f, 0.05f, 0.02f);
             int p3d_on = u->play[0][2] > 0.5f ? 1 : 0;
-            nk_checkbox_label(ctx, "Enable 3D Compute Particles", &p3d_on);
+            nk_checkbox_label(ctx, "Enable Roaming Fireflies", &p3d_on);
             u->play[0][2] = (float)p3d_on;
-            nk_property_float(ctx, "Swirl Speed",  -5.0f, &u->play[0][0], 5.0f, 0.1f, 0.05f);
-            nk_property_float(ctx, "Spark Size",    0.2f, &u->play[0][1], 4.0f, 0.1f, 0.05f);
-            nk_property_float(ctx, "Rise Speed",    0.0f, &u->play[0][3], 4.0f, 0.1f, 0.05f);
+            nk_property_float(ctx, "Wander Speed",  -5.0f, &u->play[0][0], 5.0f, 0.1f, 0.05f);
+            nk_property_float(ctx, "Firefly Size",    0.2f, &u->play[0][1], 4.0f, 0.1f, 0.05f);
+            nk_property_float(ctx, "Blink Speed",    0.0f, &u->play[0][3], 4.0f, 0.1f, 0.05f);
             nk_tree_pop(ctx);
         }
         if (nk_tree_push(ctx, NK_TREE_TAB, "Shadow Style (Exclusive)", NK_MAXIMIZED)) {
@@ -192,6 +192,16 @@ void ui_build_frame(SandboxUiState* ui) {
                     }
                 }
             }
+            nk_tree_pop(ctx);
+        }
+        if (nk_tree_push(ctx, NK_TREE_TAB, "Grass Meadow & Mood", NK_MAXIMIZED)) {
+            nk_layout_row_dynamic(ctx, 20, 1);
+            int grass_on = u->play[5][2] > 0.5f ? 1 : 0;
+            nk_checkbox_label(ctx, "Show Grass Field", &grass_on);
+            u->play[5][2] = (float)grass_on;
+            nk_property_float(ctx, "Wind Strength", 0.0f, &u->play[5][0], 1.0f, 0.02f, 0.01f);
+            nk_property_float(ctx, "Wind Speed",    0.0f, &u->play[5][1], 5.0f, 0.1f,  0.05f);
+            nk_property_float(ctx, "Dusk Mood",     0.0f, &u->play[5][3], 1.0f, 0.05f, 0.02f);
             nk_tree_pop(ctx);
         }
         // [[ANCHOR:UI_EXTRA_TABS]]

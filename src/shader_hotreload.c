@@ -152,6 +152,20 @@ static sg_shader compile_raw_shader(const HotShaderProgram* prog) {
             desc.views[SBUF_SLOT_PARTICLES].storage_buffer = (sg_shader_storage_buffer_view){
                 .stage = SG_SHADERSTAGE_VERTEX, .readonly = true, .glsl_binding_n = SBUF_SLOT_PARTICLES
             };
+        } else if (strcmp(prog->name, "grass_field") == 0) {
+            desc.views[TEX_SLOT_TOON_RAMP].texture  = (sg_shader_texture_view){ .stage = SG_SHADERSTAGE_FRAGMENT, .image_type = SG_IMAGETYPE_2D, .sample_type = SG_IMAGESAMPLETYPE_FLOAT };
+            desc.views[TEX_SLOT_VFX_NOISE].texture  = (sg_shader_texture_view){ .stage = SG_SHADERSTAGE_FRAGMENT, .image_type = SG_IMAGETYPE_2D, .sample_type = SG_IMAGESAMPLETYPE_FLOAT };
+            desc.views[TEX_SLOT_SHADOW_MAP].texture = (sg_shader_texture_view){ .stage = SG_SHADERSTAGE_FRAGMENT, .image_type = SG_IMAGETYPE_2D, .sample_type = SG_IMAGESAMPLETYPE_UNFILTERABLE_FLOAT };
+            desc.samplers[SMP_SLOT_LINEAR_REPEAT]   = (sg_shader_sampler){ .stage = SG_SHADERSTAGE_FRAGMENT, .sampler_type = SG_SAMPLERTYPE_FILTERING };
+            desc.samplers[SMP_SLOT_LINEAR_CLAMP]    = (sg_shader_sampler){ .stage = SG_SHADERSTAGE_FRAGMENT, .sampler_type = SG_SAMPLERTYPE_FILTERING };
+            desc.samplers[SMP_SLOT_NEAREST_CLAMP]   = (sg_shader_sampler){ .stage = SG_SHADERSTAGE_FRAGMENT, .sampler_type = SG_SAMPLERTYPE_NONFILTERING };
+            desc.texture_sampler_pairs[0] = (sg_shader_texture_sampler_pair){ .stage = SG_SHADERSTAGE_FRAGMENT, .view_slot = TEX_SLOT_TOON_RAMP,  .sampler_slot = SMP_SLOT_LINEAR_CLAMP,  .glsl_name = "u_tex_ramp" };
+            desc.texture_sampler_pairs[1] = (sg_shader_texture_sampler_pair){ .stage = SG_SHADERSTAGE_FRAGMENT, .view_slot = TEX_SLOT_VFX_NOISE,  .sampler_slot = SMP_SLOT_LINEAR_REPEAT, .glsl_name = "u_tex_pattern" };
+            desc.texture_sampler_pairs[2] = (sg_shader_texture_sampler_pair){ .stage = SG_SHADERSTAGE_FRAGMENT, .view_slot = TEX_SLOT_SHADOW_MAP, .sampler_slot = SMP_SLOT_NEAREST_CLAMP, .glsl_name = "u_tex_shadow" };
+        } else if (strcmp(prog->name, "shadow_depth") == 0) {
+            desc.views[TEX_SLOT_ALBEDO].texture     = (sg_shader_texture_view){ .stage = SG_SHADERSTAGE_FRAGMENT, .image_type = SG_IMAGETYPE_2D, .sample_type = SG_IMAGESAMPLETYPE_FLOAT };
+            desc.samplers[SMP_SLOT_LINEAR_REPEAT]   = (sg_shader_sampler){ .stage = SG_SHADERSTAGE_FRAGMENT, .sampler_type = SG_SAMPLERTYPE_FILTERING };
+            desc.texture_sampler_pairs[0] = (sg_shader_texture_sampler_pair){ .stage = SG_SHADERSTAGE_FRAGMENT, .view_slot = TEX_SLOT_ALBEDO, .sampler_slot = SMP_SLOT_LINEAR_REPEAT, .glsl_name = "u_tex_albedo" };
         }
         // [[ANCHOR:GFX_SHADER_DESC_BINDINGS]]
     }

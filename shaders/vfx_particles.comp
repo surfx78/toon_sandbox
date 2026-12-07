@@ -17,23 +17,45 @@ layout(std430, binding = 0) buffer ParticlePool {
 void main() {
     uint id = gl_GlobalInvocationID.x;
     Particle p = particles[id];
-    float dt = u_time_params.y;
+    float dt   = u_time_params.y;
+    float t    = u_time_params.x;
+    float fid  = float(id);
 
-    /* Swirling anime energy aura motion */
-    float angle = dt * (1.2 + u_play(0).x);
-    float c = cos(angle), s = sin(angle);
-    p.pos_life.xz = mat2(c, -s, s, c) * p.pos_life.xz;
-    p.pos_life.y += p.vel_size.y * max(u_play(0).w, 0.0) * dt;
-    p.pos_life.w += dt * 0.35;
+    float wander_spd = max(0.75 + u_play(0).x * 0.35, 0.05);
+    float blink_spd  = max(u_play(0).w, 0.0);
 
-    if (p.pos_life.w > 1.0) {
-        p.pos_life.w = 0.0;
-        p.pos_life.y = -0.95;
-        float r = length(p.pos_life.xz);
-        if (r < 0.98) {
-            vec2 dir = normalize(p.pos_life.xz + vec2(0.001, 0.0));
-            p.pos_life.xz = dir * (1.05 + fract(float(id) * 0.0317) * 1.15);
-        }
+    /* Organic multi-frequency firefly wandering acceleration */
+    vec3 steer = vec3(
+        sin(t * 0.73 + fid * 1.31 + p.pos_life.z * 0.45) + 0.5 * cos(t * 1.41 + fid * 2.17),
+        sin(t * 0.97 + fid * 2.03) * 0.55,
+        cos(t * 0.67 + fid * 1.79 + p.pos_life.x * 0.45) + 0.5 * sin(t * 1.29 + fid * 0.91)
+    );
+
+    /* Gentle elastic pull toward home meadow zone so fireflies never leave the field */
+    vec3 home_delta = p.extra.xyz - p.pos_life.xyz;
+    vec3 accel = steer * 0.70 + home_delta * vec3(0.18, 0.55, 0.18);
+
+    p.vel_size.xyz = mix(p.vel_size.xyz, p.vel_size.xyz + accel * dt, 0.95);
+    p.vel_size.xyz *= exp(-1.35 * dt); /* Smooth air drag */
+
+    float max_v = 1.25 * wander_spd;
+    float spd   = length(p.vel_size.xyz);
+    if (spd > max_v) p.vel_size.xyz *= (max_v / spd);
+
+    p.pos_life.xyz += p.vel_size.xyz * wander_spd * dt;
+
+    /* Hover gently above the grass blades */
+    if (p.pos_life.y < -0.74) {
+        p.pos_life.y = -0.74;
+        p.vel_size.y = abs(p.vel_size.y) + 0.18;
+    } else if (p.pos_life.y > 1.75) {
+        p.pos_life.y = 1.75;
+        p.vel_size.y = -abs(p.vel_size.y);
     }
+
+    /* Advance individual bioluminescent blink phase */
+    p.pos_life.w += dt * p.extra.w * blink_spd;
+    if (p.pos_life.w > 628.3185) p.pos_life.w -= 628.3185;
+
     particles[id] = p;
 }
