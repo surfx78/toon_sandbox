@@ -17,12 +17,14 @@ static sg_pipeline build_particle_draw_pip(sg_shader shd, void* ud) {
     return sg_make_pipeline(&(sg_pipeline_desc){
         .shader = shd,
         .primitive_type = SG_PRIMITIVETYPE_POINTS,
+        .colors[0].pixel_format = SG_PIXELFORMAT_RGBA8,
         .colors[0].blend = {
             .enabled = true,
             .src_factor_rgb = SG_BLENDFACTOR_SRC_ALPHA,
             .dst_factor_rgb = SG_BLENDFACTOR_ONE, /* Additive stylized anime sparks */
         },
-        .depth = { .compare = SG_COMPAREFUNC_LESS_EQUAL, .write_enabled = false },
+        .depth = { .pixel_format = SG_PIXELFORMAT_DEPTH, .compare = SG_COMPAREFUNC_LESS_EQUAL, .write_enabled = false },
+        .sample_count = 1,
         .label = "vfx_particle_draw_pip"
     });
 }
@@ -32,13 +34,13 @@ void vfx_init(SandboxVfxCompute* vfx) {
     GpuParticle* init_data = (GpuParticle*)calloc(VFX_PARTICLE_COUNT, sizeof(GpuParticle));
     for (int i = 0; i < VFX_PARTICLE_COUNT; ++i) {
         float a = (float)i * 0.17f;
-        float r = 0.4f + (float)(i % 64) * 0.025f;
+        float r = 1.0f + (float)(i % 64) * 0.022f;
         init_data[i].pos_life[0] = cosf(a) * r;
         init_data[i].pos_life[1] = -0.8f + (float)(i % 100) * 0.02f;
         init_data[i].pos_life[2] = sinf(a) * r;
         init_data[i].pos_life[3] = (float)(i % 100) / 100.0f;
         init_data[i].vel_size[1] = 0.6f + (float)(i % 17) * 0.05f;
-        init_data[i].vel_size[3] = 8.0f;
+        init_data[i].vel_size[3] = 10.0f;
         init_data[i].color[0] = 1.0f; init_data[i].color[1] = 0.45f; init_data[i].color[2] = 0.15f; init_data[i].color[3] = 1.0f;
     }
 

@@ -197,6 +197,7 @@ void passes_execute(SandboxRenderPasses* rp, const UberUniforms* uber,
         bind.views[TEX_SLOT_ALBEDO]        = assets->albedo_view;
         bind.views[TEX_SLOT_TOON_RAMP]     = assets->ramp_views[assets->active_ramp];
         bind.views[TEX_SLOT_MATERIAL_MASK] = assets->mask_view;
+        bind.views[TEX_SLOT_VFX_NOISE]     = assets->noise_view;
         bind.views[TEX_SLOT_SHADOW_MAP]    = rp->shadow_depth_tex_view;
         for (int s = 0; s < SMP_SLOT_COUNT; ++s) bind.samplers[s] = samplers[s];
         draw_mesh(active_mesh, &bind);
@@ -213,6 +214,9 @@ void passes_execute(SandboxRenderPasses* rp, const UberUniforms* uber,
     // [[ANCHOR:INVERTED_HULL_DRAW]]
 
     // [[ANCHOR:MAIN_PASS_END_AND_POST]]
+    if (rp->external_vfx && uber->play[0][2] > 0.5f) {
+        vfx_draw_3d(rp->external_vfx, uber, assets, samplers);
+    }
     // [[ANCHOR:VFX_3D_DRAW_HOOK]]
     sg_end_pass();
 

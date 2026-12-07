@@ -18,19 +18,22 @@ void main() {
     uint id = gl_GlobalInvocationID.x;
     Particle p = particles[id];
     float dt = u_time_params.y;
-    float t  = u_time_params.x;
 
     /* Swirling anime energy aura motion */
     float angle = dt * (1.2 + u_play(0).x);
     float c = cos(angle), s = sin(angle);
-    vec2 xz = mat2(c, -s, s, c) * p.pos_life.xz;
-    p.pos_life.xz = xz;
-    p.pos_life.y += p.vel_size.y * dt;
+    p.pos_life.xz = mat2(c, -s, s, c) * p.pos_life.xz;
+    p.pos_life.y += p.vel_size.y * max(u_play(0).w, 0.0) * dt;
     p.pos_life.w += dt * 0.35;
 
     if (p.pos_life.w > 1.0) {
         p.pos_life.w = 0.0;
-        p.pos_life.y = -0.9;
+        p.pos_life.y = -0.95;
+        float r = length(p.pos_life.xz);
+        if (r < 0.98) {
+            vec2 dir = normalize(p.pos_life.xz + vec2(0.001, 0.0));
+            p.pos_life.xz = dir * (1.05 + fract(float(id) * 0.0317) * 1.15);
+        }
     }
     particles[id] = p;
 }

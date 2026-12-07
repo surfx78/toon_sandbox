@@ -44,19 +44,42 @@ static sg_image make_ramp_1d(int preset) {
 }
 
 static sg_image make_procedural_noise(void) {
-    const int N = 128;
+    const int N = 256;
+    const float TAU = 6.2831853f;
     uint8_t* px = (uint8_t*)malloc((size_t)(N * N * 4));
     for (int y = 0; y < N; ++y) {
+        float v = (float)y / (float)N;
         for (int x = 0; x < N; ++x) {
-            float fx = (float)x / (float)N * 6.28318f;
-            float fy = (float)y / (float)N * 6.28318f;
-            float v = 0.5f + 0.25f * sinf(fx * 3.0f + cosf(fy * 2.0f)) + 0.25f * cosf(fy * 4.0f - sinf(fx * 3.0f));
-            uint8_t c = (uint8_t)(fmaxf(0.0f, fminf(1.0f, v)) * 255.0f);
+            float u = (float)x / (float)N;
+
+            /* R: Seamless 6x6 halftone dot field (1 at dot center, 0 at cell corners) */
+            float du = fmodf(u * 6.0f, 1.0f) - 0.5f;
+            float dv = fmodf(v * 6.0f, 1.0f) - 0.5f;
+            float r_val = 1.0f - fminf(sqrtf(du * du + dv * dv) * 1.4142135f, 1.0f);
+
+            /* G: Seamless +45 deg hand-drawn ink hatch ramp (6 strokes/tile + slight wobble) */
+            float w1 = 0.06f * sinf(TAU * (u - v) * 2.0f);
+            float d1 = fmodf((u + v + 10.0f) * 6.0f + w1, 1.0f);
+            float g_val = 1.0f - fabsf(d1 * 2.0f - 1.0f);
+
+            /* B: Seamless -45 deg cross-hatch ramp */
+            float w2 = 0.06f * sinf(TAU * (u + v) * 2.0f);
+            float d2 = fmodf((u - v + 10.0f) * 6.0f + w2, 1.0f);
+            float b_val = 1.0f - fabsf(d2 * 2.0f - 1.0f);
+
+            /* A: Seamless paper / ink grain roughness */
+            float a_val = 0.5f
+                + 0.25f * sinf(TAU * (u * 7.0f + v * 3.0f)) * cosf(TAU * (v * 9.0f - u * 5.0f))
+                + 0.25f * sinf(TAU * (u * 13.0f - v * 11.0f));
+
             int idx = (y * N + x) * 4;
-            px[idx+0] = c; px[idx+1] = c; px[idx+2] = c; px[idx+3] = 255;
+            px[idx + 0] = (uint8_t)(fmaxf(0.0f, fminf(1.0f, r_val)) * 255.0f);
+            px[idx + 1] = (uint8_t)(fmaxf(0.0f, fminf(1.0f, g_val)) * 255.0f);
+            px[idx + 2] = (uint8_t)(fmaxf(0.0f, fminf(1.0f, b_val)) * 255.0f);
+            px[idx + 3] = (uint8_t)(fmaxf(0.0f, fminf(1.0f, a_val)) * 255.0f);
         }
     }
-    sg_image img = make_rgba8_image(N, N, px, "vfx_noise");
+    sg_image img = make_rgba8_image(N, N, px, "shadow_pattern_rgba");
     free(px);
     return img;
 }
@@ -73,7 +96,8 @@ void assets_init_defaults(SandboxAssets* assets) {
     for (int i = 0; i < RAMP_PRESET_COUNT; ++i) {
         assets->ramps[i] = make_ramp_1d(i);
     }
-    assets->noise_default = make_procedural_noise();
+    assets->noise_default = assets_load_texture_2d("assets/masks/shadow_pattern.png");
+    if (assets->noise_default.id == 0) assets->noise_default = make_procedural_noise();
     assets->albedo_view = sg_make_view(&(sg_view_desc){ .texture.image = assets->albedo_default });
     assets->mask_view   = sg_make_view(&(sg_view_desc){ .texture.image = assets->mask_default });
     assets->noise_view  = sg_make_view(&(sg_view_desc){ .texture.image = assets->noise_default });

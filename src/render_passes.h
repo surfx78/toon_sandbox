@@ -4,6 +4,7 @@
 #include "shader_hotreload.h"
 #include "mesh_primitives.h"
 #include "asset_loader.h"
+#include "vfx_compute.h"
 
 #define SHADOW_MAP_SIZE 2048
 
@@ -37,6 +38,7 @@ typedef struct {
     sg_view scene_color_att_view;
     sg_view scene_depth_att_view;
     sg_view scene_color_tex_view;
+    SandboxVfxCompute* external_vfx;
     // [[ANCHOR:RENDER_PASSES_FIELDS]]
 } SandboxRenderPasses;
 

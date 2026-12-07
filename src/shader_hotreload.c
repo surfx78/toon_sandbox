@@ -129,6 +129,7 @@ static sg_shader compile_raw_shader(const HotShaderProgram* prog) {
             desc.views[TEX_SLOT_ALBEDO].texture        = (sg_shader_texture_view){ .stage = SG_SHADERSTAGE_FRAGMENT, .image_type = SG_IMAGETYPE_2D, .sample_type = SG_IMAGESAMPLETYPE_FLOAT };
             desc.views[TEX_SLOT_TOON_RAMP].texture     = (sg_shader_texture_view){ .stage = SG_SHADERSTAGE_FRAGMENT, .image_type = SG_IMAGETYPE_2D, .sample_type = SG_IMAGESAMPLETYPE_FLOAT };
             desc.views[TEX_SLOT_MATERIAL_MASK].texture = (sg_shader_texture_view){ .stage = SG_SHADERSTAGE_FRAGMENT, .image_type = SG_IMAGETYPE_2D, .sample_type = SG_IMAGESAMPLETYPE_FLOAT };
+            desc.views[TEX_SLOT_VFX_NOISE].texture     = (sg_shader_texture_view){ .stage = SG_SHADERSTAGE_FRAGMENT, .image_type = SG_IMAGETYPE_2D, .sample_type = SG_IMAGESAMPLETYPE_FLOAT };
             desc.views[TEX_SLOT_SHADOW_MAP].texture    = (sg_shader_texture_view){ .stage = SG_SHADERSTAGE_FRAGMENT, .image_type = SG_IMAGETYPE_2D, .sample_type = SG_IMAGESAMPLETYPE_UNFILTERABLE_FLOAT };
             desc.samplers[SMP_SLOT_LINEAR_REPEAT] = (sg_shader_sampler){ .stage = SG_SHADERSTAGE_FRAGMENT, .sampler_type = SG_SAMPLERTYPE_FILTERING };
             desc.samplers[SMP_SLOT_LINEAR_CLAMP]  = (sg_shader_sampler){ .stage = SG_SHADERSTAGE_FRAGMENT, .sampler_type = SG_SAMPLERTYPE_FILTERING };
@@ -137,6 +138,7 @@ static sg_shader compile_raw_shader(const HotShaderProgram* prog) {
             desc.texture_sampler_pairs[1] = (sg_shader_texture_sampler_pair){ .stage = SG_SHADERSTAGE_FRAGMENT, .view_slot = TEX_SLOT_TOON_RAMP,     .sampler_slot = SMP_SLOT_LINEAR_CLAMP,  .glsl_name = "u_tex_ramp" };
             desc.texture_sampler_pairs[2] = (sg_shader_texture_sampler_pair){ .stage = SG_SHADERSTAGE_FRAGMENT, .view_slot = TEX_SLOT_MATERIAL_MASK, .sampler_slot = SMP_SLOT_LINEAR_REPEAT, .glsl_name = "u_tex_mask" };
             desc.texture_sampler_pairs[3] = (sg_shader_texture_sampler_pair){ .stage = SG_SHADERSTAGE_FRAGMENT, .view_slot = TEX_SLOT_SHADOW_MAP,    .sampler_slot = SMP_SLOT_NEAREST_CLAMP, .glsl_name = "u_tex_shadow" };
+            desc.texture_sampler_pairs[4] = (sg_shader_texture_sampler_pair){ .stage = SG_SHADERSTAGE_FRAGMENT, .view_slot = TEX_SLOT_VFX_NOISE,     .sampler_slot = SMP_SLOT_LINEAR_REPEAT, .glsl_name = "u_tex_pattern" };
         } else if (strcmp(prog->name, "post_composite") == 0) {
             desc.uniform_blocks[UB_SLOT_UBER].stage = SG_SHADERSTAGE_FRAGMENT;
             desc.views[0].texture                    = (sg_shader_texture_view){ .stage = SG_SHADERSTAGE_FRAGMENT, .image_type = SG_IMAGETYPE_2D, .sample_type = SG_IMAGESAMPLETYPE_FLOAT };

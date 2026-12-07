@@ -19,6 +19,11 @@ void main() {
     Particle p = particles[gl_VertexID];
     v_col = p.color;
     v_life = p.pos_life.w;
-    gl_PointSize = p.vel_size.w * (1.0 - v_life);
-    gl_Position = u_view_proj * vec4(p.pos_life.xyz, 1.0);
+
+    vec4 clip = u_view_proj * vec4(p.pos_life.xyz, 1.0);
+    float size_scale = max(u_play(0).y, 0.2);
+    float life_curve = sin(clamp(v_life, 0.0, 1.0) * 3.14159265);
+    float dist_scale = clamp(3.5 / max(clip.w, 0.5), 0.35, 2.5);
+    gl_PointSize = max(p.vel_size.w * size_scale * life_curve * dist_scale, 2.0);
+    gl_Position = clip;
 }

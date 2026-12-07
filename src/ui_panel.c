@@ -116,6 +116,82 @@ void ui_build_frame(SandboxUiState* ui) {
             nk_checkbox_label(ctx, "Enable Compute VFX Composite", &vfx_on);
             u->debug_params[2] = (float)vfx_on;
             nk_property_float(ctx, "Impact Frame Mix", 0.0f, &u->debug_params[3], 1.0f, 0.05f, 0.02f);
+            int p3d_on = u->play[0][2] > 0.5f ? 1 : 0;
+            nk_checkbox_label(ctx, "Enable 3D Compute Particles", &p3d_on);
+            u->play[0][2] = (float)p3d_on;
+            nk_property_float(ctx, "Swirl Speed",  -5.0f, &u->play[0][0], 5.0f, 0.1f, 0.05f);
+            nk_property_float(ctx, "Spark Size",    0.2f, &u->play[0][1], 4.0f, 0.1f, 0.05f);
+            nk_property_float(ctx, "Rise Speed",    0.0f, &u->play[0][3], 4.0f, 0.1f, 0.05f);
+            nk_tree_pop(ctx);
+        }
+        if (nk_tree_push(ctx, NK_TREE_TAB, "Shadow Style (Exclusive)", NK_MAXIMIZED)) {
+            static const char* shadow_types[] = { "Flat Cel", "Ink Hatches", "Halftone Dots" };
+            static const char* map_names[]    = { "Screen-Space", "Mesh UVs", "View-Stabilized" };
+            static const char* dot_styles[]   = { "Ben-Day 45 deg", "Staggered Comic", "Square Screen", "Pattern Tex (R)" };
+            static const char* dot_cmodes[]   = { "Custom Comic Color", "CMYK Comic Print" };
+
+            nk_layout_row_dynamic(ctx, 24, 1);
+            int st = (int)(u->play[1][0] + 0.5f);
+            if (st < 0) st = 0; if (st > 2) st = 2;
+            st = nk_combo(ctx, shadow_types, 3, st, 22, nk_vec2(280, 120));
+            u->play[1][0] = (float)st;
+
+            if (st == 0) {
+                nk_layout_row_dynamic(ctx, 20, 1);
+                nk_label(ctx, "Pure stepped cel shading active.", NK_TEXT_LEFT);
+            } else {
+                int mm = (int)(u->play[1][2] + 0.5f);
+                if (mm < 0) mm = 0; if (mm > 2) mm = 2;
+                mm = nk_combo(ctx, map_names, 3, mm, 22, nk_vec2(280, 120));
+                u->play[1][2] = (float)mm;
+
+                nk_layout_row_dynamic(ctx, 20, 1);
+                nk_property_float(ctx, "Pattern Strength", 0.0f,   &u->play[2][3], 1.0f,   0.05f, 0.02f);
+                nk_property_float(ctx, "Pattern Scale",    1.0f,   &u->play[1][1], 40.0f,  0.5f,  0.2f);
+                nk_property_float(ctx, "Pattern Angle",   -180.0f, &u->play[2][0], 180.0f, 5.0f,  1.0f);
+                nk_property_float(ctx, "Ink Sharpness",    0.2f,   &u->play[2][1], 4.0f,   0.1f,  0.05f);
+                nk_property_float(ctx, "Paper Grain",      0.0f,   &u->play[2][2], 0.5f,   0.02f, 0.01f);
+
+                if (st == 1) {
+                    nk_property_float(ctx, "Cross-Hatch Depth", 0.0f, &u->play[1][3], 1.0f, 0.05f, 0.02f);
+                } else if (st == 2) {
+                    nk_layout_row_dynamic(ctx, 24, 1);
+                    int ds = (int)(u->play[3][2] + 0.5f);
+                    if (ds < 0) ds = 0; if (ds > 3) ds = 3;
+                    ds = nk_combo(ctx, dot_styles, 4, ds, 22, nk_vec2(280, 140));
+                    u->play[3][2] = (float)ds;
+
+                    int dcm = (int)(u->play[3][3] + 0.5f);
+                    if (dcm < 0) dcm = 0; if (dcm > 1) dcm = 1;
+                    dcm = nk_combo(ctx, dot_cmodes, 2, dcm, 22, nk_vec2(280, 90));
+                    u->play[3][3] = (float)dcm;
+
+                    nk_layout_row_dynamic(ctx, 20, 1);
+                    nk_property_float(ctx, "Dot Scale",      0.25f, &u->play[3][0], 4.0f,  0.1f,  0.05f);
+                    nk_property_float(ctx, "Max Dot Radius", 0.25f, &u->play[3][1], 0.95f, 0.02f, 0.01f);
+                    nk_property_float(ctx, "Dot Color Mix",  0.0f,  &u->play[4][3], 1.0f,  0.05f, 0.02f);
+
+                    if (dcm == 0) {
+                        struct nk_colorf dc = { u->play[4][0], u->play[4][1], u->play[4][2], 1.0f };
+                        nk_layout_row_dynamic(ctx, 24, 1);
+                        if (nk_combo_begin_color(ctx, nk_rgb_cf(dc), nk_vec2(260, 240))) {
+                            nk_layout_row_dynamic(ctx, 130, 1);
+                            dc = nk_color_picker(ctx, dc, NK_RGB);
+                            nk_layout_row_dynamic(ctx, 20, 1);
+                            dc.r = nk_propertyf(ctx, "#R:", 0.0f, dc.r, 1.0f, 0.01f, 0.005f);
+                            dc.g = nk_propertyf(ctx, "#G:", 0.0f, dc.g, 1.0f, 0.01f, 0.005f);
+                            dc.b = nk_propertyf(ctx, "#B:", 0.0f, dc.b, 1.0f, 0.01f, 0.005f);
+                            u->play[4][0] = dc.r; u->play[4][1] = dc.g; u->play[4][2] = dc.b;
+                            nk_combo_end(ctx);
+                        }
+                        nk_layout_row_dynamic(ctx, 22, 4);
+                        if (nk_button_label(ctx, "Magenta")) { u->play[4][0]=0.88f; u->play[4][1]=0.14f; u->play[4][2]=0.36f; }
+                        if (nk_button_label(ctx, "Cyan"))    { u->play[4][0]=0.06f; u->play[4][1]=0.68f; u->play[4][2]=0.92f; }
+                        if (nk_button_label(ctx, "Gold"))    { u->play[4][0]=0.95f; u->play[4][1]=0.65f; u->play[4][2]=0.08f; }
+                        if (nk_button_label(ctx, "Ink"))     { u->play[4][0]=0.10f; u->play[4][1]=0.11f; u->play[4][2]=0.26f; }
+                    }
+                }
+            }
             nk_tree_pop(ctx);
         }
         // [[ANCHOR:UI_EXTRA_TABS]]

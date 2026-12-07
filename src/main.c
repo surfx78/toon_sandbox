@@ -17,6 +17,7 @@
 #ifdef _WIN32
 extern void* __stdcall wglGetProcAddress(const char* name);
 typedef int (__stdcall *PFNWGLSWAPINTERVALEXTPROC)(int);
+extern void __stdcall glEnable(unsigned int cap);
 #endif
 // [[ANCHOR:MAIN_INCLUDES]]
 
@@ -50,6 +51,7 @@ static void init(void) {
     sg_setup(&gfx_desc);
 #ifdef _WIN32
     { PFNWGLSWAPINTERVALEXTPROC fn = (PFNWGLSWAPINTERVALEXTPROC)wglGetProcAddress("wglSwapIntervalEXT"); if (fn) fn(0); }
+    glEnable(0x8642); /* GL_PROGRAM_POINT_SIZE */
 #endif
 
     state.default_pass_action = (sg_pass_action){
@@ -65,6 +67,16 @@ static void init(void) {
     state.uber.toon_params[0]    = 0.15f; state.uber.toon_params[1] = 0.04f; state.uber.toon_params[2] = 3.5f; state.uber.toon_params[3] = 0.65f;
     state.uber.outline_params[0] = 0.025f; state.uber.outline_params[1] = 0.5f; state.uber.outline_params[2] = (float)OUTLINE_MODE_INVERTED_HULL; state.uber.outline_params[3] = 0.25f;
     state.uber.outline_color[0]  = 0.06f; state.uber.outline_color[1] = 0.04f; state.uber.outline_color[2] = 0.08f; state.uber.outline_color[3] = 1.0f;
+    /* 3D Compute Particles: play[0] = (swirl_add, size_scale, enable_3d, rise_scale) */
+    state.uber.play[0][0] = 0.0f;  state.uber.play[0][1] = 1.0f;  state.uber.play[0][2] = 1.0f; state.uber.play[0][3] = 1.0f;
+    /* Exclusive Shadow Style: play[1] = (shadow_type 0=Cel 1=Hatch 2=Dots, scale, map_mode, cross_depth) */
+    state.uber.play[1][0] = 2.0f;  state.uber.play[1][1] = 10.0f; state.uber.play[1][2] = 0.0f; state.uber.play[1][3] = 0.55f;
+    /* Ink Pattern Style: play[2] = (angle_deg, sharpness, grain, pattern_strength) */
+    state.uber.play[2][0] = 0.0f;  state.uber.play[2][1] = 1.0f;  state.uber.play[2][2] = 0.12f; state.uber.play[2][3] = 1.0f;
+    /* Halftone Dots: play[3] = (dot_scale, max_radius, dot_style, dot_color_mode 0=Custom 1=CMYK) */
+    state.uber.play[3][0] = 1.0f;  state.uber.play[3][1] = 0.72f; state.uber.play[3][2] = 0.0f; state.uber.play[3][3] = 0.0f;
+    /* Comic Dot Ink Color RGBA: play[4] = (r, g, b, color_mix) */
+    state.uber.play[4][0] = 0.88f; state.uber.play[4][1] = 0.14f; state.uber.play[4][2] = 0.36f; state.uber.play[4][3] = 1.0f;
 
     state.samplers[SMP_SLOT_LINEAR_REPEAT] = sg_make_sampler(&(sg_sampler_desc){ .min_filter = SG_FILTER_LINEAR,  .mag_filter = SG_FILTER_LINEAR,  .wrap_u = SG_WRAP_REPEAT,        .wrap_v = SG_WRAP_REPEAT });
     state.samplers[SMP_SLOT_LINEAR_CLAMP]  = sg_make_sampler(&(sg_sampler_desc){ .min_filter = SG_FILTER_LINEAR,  .mag_filter = SG_FILTER_LINEAR,  .wrap_u = SG_WRAP_CLAMP_TO_EDGE, .wrap_v = SG_WRAP_CLAMP_TO_EDGE });
@@ -80,6 +92,7 @@ static void init(void) {
     passes_init(&state.passes, sapp_width(), sapp_height());
     vfx_init(&state.vfx);
     state.passes.external_compute_tex_view = state.vfx.proc2d_tex_view;
+    state.passes.external_vfx = &state.vfx;
     // [[ANCHOR:INIT_BODY]]
 }
 
