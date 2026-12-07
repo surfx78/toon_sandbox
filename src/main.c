@@ -5,6 +5,7 @@
 #include "sokol_time.h"
 #include "sandbox_types.h"
 #include <string.h>
+#include <stdio.h>
 #include "shader_hotreload.h"
 #include "camera_rig.h"
 #include "mesh_primitives.h"
@@ -13,6 +14,10 @@
 #include "render_passes.h"
 #include "vfx_compute.h"
 #include "preset_io.h"
+#ifdef _WIN32
+extern void* __stdcall wglGetProcAddress(const char* name);
+typedef int (__stdcall *PFNWGLSWAPINTERVALEXTPROC)(int);
+#endif
 // [[ANCHOR:MAIN_INCLUDES]]
 
 static struct {
@@ -43,6 +48,9 @@ static void init(void) {
         // [[ANCHOR:SG_DESC_FIELDS]]
     };
     sg_setup(&gfx_desc);
+#ifdef _WIN32
+    { PFNWGLSWAPINTERVALEXTPROC fn = (PFNWGLSWAPINTERVALEXTPROC)wglGetProcAddress("wglSwapIntervalEXT"); if (fn) fn(0); }
+#endif
 
     state.default_pass_action = (sg_pass_action){
         .colors[0] = { .load_action = SG_LOADACTION_CLEAR, .clear_value = { 0.10f, 0.11f, 0.14f, 1.0f } }
@@ -110,6 +118,14 @@ static void frame(void) {
         vfx_poll_hotreload(&state.vfx, ui_state.request_force_reload);
         // [[ANCHOR:POLL_EXTRA_SHADERS]]
     }
+    static double fps_accum = 0.0; static int fps_frames = 0;
+    fps_accum += dt; fps_frames++;
+    if (fps_accum >= 0.5) {
+        char title[128];
+        snprintf(title, sizeof(title), "Sokol Toon Sandbox (GL 4.3) | %.0f FPS", fps_frames / fps_accum);
+        sapp_set_window_title(title);
+        fps_accum = 0.0; fps_frames = 0;
+    }
     // [[ANCHOR:FRAME_UPDATE]]
 
     // [[ANCHOR:FRAME_PASSES_START]]
@@ -161,6 +177,7 @@ sapp_desc sokol_main(int argc, char* argv[]) {
         .width = 1280,
         .height = 720,
         .sample_count = 1,
+        .swap_interval = 0,
         .window_title = "Sokol Toon & Anime VFX Sandbox (GL 4.3)",
         .logger.func = slog_func,
     };
