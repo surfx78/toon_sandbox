@@ -394,47 +394,95 @@ void ui_build_frame(SandboxUiState* ui) {
         }
         nk_layout_row_dynamic(ctx, 4, 1); nk_spacing(ctx, 1); /* tab gap */
         if (nk_tree_push(ctx, NK_TREE_TAB, "Anime VFX & Pressure", NK_MAXIMIZED)) {
-            static float vfx_scale = 1.0f;
-            static int   vfx_loop  = 0;
-            static int   vfx_last  = TOON_VFX_ANTICIPATION_LARGE;
-            static float loop_acc  = 0.0f;
+            ToonVfxParams* vp = toon_vfx_get_params();
+            static int   vfx_loop = 0;
+            static int   vfx_last = TOON_VFX_AIR_EXPLOSION_LARGE;
+            static float loop_acc = 0.0f;
 
             nk_layout_row_dynamic(ctx, 20, 1);
-            nk_property_float(ctx, "VFX Scale", 0.3f, &vfx_scale, 3.0f, 0.1f, 0.05f);
+            nk_property_float(ctx, "VFX Scale", 0.3f, &vp->scale, 3.0f, 0.1f, 0.05f);
             nk_checkbox_label(ctx, "Auto-Loop Last Triggered VFX", &vfx_loop);
 
             nk_layout_row_dynamic(ctx, 24, 2);
-            nk_layout_row_dynamic(ctx, 24, 2);
-            if (nk_button_label(ctx, "Ground Explode (S)")) { vfx_last = TOON_VFX_GROUND_EXPLOSION_SMALL; toon_vfx_trigger(vfx_last, 0.0f,-0.98f,  0.25f, vfx_scale); loop_acc = 0.0f; }
-            if (nk_button_label(ctx, "Ground Explode (L)")) { vfx_last = TOON_VFX_GROUND_EXPLOSION_LARGE; toon_vfx_trigger(vfx_last, 0.0f,-0.98f,  0.25f, vfx_scale); loop_acc = 0.0f; }
-            if (nk_button_label(ctx, "Muzzle Flash"))       { vfx_last = TOON_VFX_MUZZLE_FLASH;           toon_vfx_trigger(vfx_last, 0.0f, 0.10f,  0.40f, vfx_scale); loop_acc = 0.0f; }
-            if (nk_button_label(ctx, "Sparkling Stars"))    { vfx_last = TOON_VFX_SPARKLING_STARS;        toon_vfx_trigger(vfx_last, 0.0f, 0.35f,  0.00f, vfx_scale); loop_acc = 0.0f; }
-            if (nk_button_label(ctx, "Anticipate (S)"))     { vfx_last = TOON_VFX_ANTICIPATION_SMALL;     toon_vfx_trigger(vfx_last, 0.0f, 0.25f,  0.00f, vfx_scale); loop_acc = 0.0f; }
-            if (nk_button_label(ctx, "Anticipate (L)"))     { vfx_last = TOON_VFX_ANTICIPATION_LARGE;     toon_vfx_trigger(vfx_last, 0.0f, 0.35f,  0.00f, vfx_scale); loop_acc = 0.0f; }
-            if (nk_button_label(ctx, "Ground Shockwave"))   { vfx_last = TOON_VFX_GROUND_SHOCKWAVE;       toon_vfx_trigger(vfx_last, 0.0f,-0.95f,  0.00f, vfx_scale); loop_acc = 0.0f; }
-            if (nk_button_label(ctx, "Air Shockwave"))      { vfx_last = TOON_VFX_AIR_SHOCKWAVE;          toon_vfx_trigger(vfx_last, 0.0f, 0.55f,  0.00f, vfx_scale); loop_acc = 0.0f; }
+            if (nk_button_label(ctx, "Ground Explode (S)")) { vfx_last = TOON_VFX_GROUND_EXPLOSION_SMALL; toon_vfx_trigger(vfx_last, 0.0f,-0.98f,          0.25f, vp->scale); loop_acc = 0.0f; }
+            if (nk_button_label(ctx, "Ground Explode (L)")) { vfx_last = TOON_VFX_GROUND_EXPLOSION_LARGE; toon_vfx_trigger(vfx_last, 0.0f,-0.98f,          0.25f, vp->scale); loop_acc = 0.0f; }
+            if (nk_button_label(ctx, "Air Explode (S)"))    { vfx_last = TOON_VFX_AIR_EXPLOSION_SMALL;    toon_vfx_trigger(vfx_last, 0.0f, vp->air_height, 0.00f, vp->scale); loop_acc = 0.0f; }
+            if (nk_button_label(ctx, "Air Explode (L)"))    { vfx_last = TOON_VFX_AIR_EXPLOSION_LARGE;    toon_vfx_trigger(vfx_last, 0.0f, vp->air_height, 0.00f, vp->scale); loop_acc = 0.0f; }
+            if (nk_button_label(ctx, "Muzzle Flash"))       { vfx_last = TOON_VFX_MUZZLE_FLASH;           toon_vfx_trigger(vfx_last, 0.0f, 0.10f,          0.40f, vp->scale); loop_acc = 0.0f; }
+            if (nk_button_label(ctx, "Sparkling Stars"))    { vfx_last = TOON_VFX_SPARKLING_STARS;        toon_vfx_trigger(vfx_last, 0.0f, 0.35f,          0.00f, vp->scale); loop_acc = 0.0f; }
+            if (nk_button_label(ctx, "Anticipate (S)"))     { vfx_last = TOON_VFX_ANTICIPATION_SMALL;     toon_vfx_trigger(vfx_last, 0.0f, 0.25f,          0.00f, vp->scale); loop_acc = 0.0f; }
+            if (nk_button_label(ctx, "Anticipate (L)"))     { vfx_last = TOON_VFX_ANTICIPATION_LARGE;     toon_vfx_trigger(vfx_last, 0.0f, 0.35f,          0.00f, vp->scale); loop_acc = 0.0f; }
+            if (nk_button_label(ctx, "Ground Shockwave"))   { vfx_last = TOON_VFX_GROUND_SHOCKWAVE;       toon_vfx_trigger(vfx_last, 0.0f,-0.95f,          0.00f, vp->scale); loop_acc = 0.0f; }
+            if (nk_button_label(ctx, "Air Shockwave"))      { vfx_last = TOON_VFX_AIR_SHOCKWAVE;          toon_vfx_trigger(vfx_last, 0.0f, vp->air_height, 0.00f, vp->scale); loop_acc = 0.0f; }
 
             nk_layout_row_dynamic(ctx, 20, 1);
             if (nk_button_label(ctx, "Clear Active VFX")) { toon_vfx_clear(); }
 
+            if (nk_tree_push(ctx, NK_TREE_NODE, "VFX Parameters & Colors", NK_MINIMIZED)) {
+                nk_layout_row_dynamic(ctx, 20, 1);
+                nk_property_float(ctx, "Playback Speed",    0.15f, &vp->speed,             2.50f, 0.05f, 0.02f);
+                nk_property_float(ctx, "Anticipation Mult", 0.00f, &vp->anticipation_mult, 2.00f, 0.05f, 0.02f);
+                nk_property_float(ctx, "Cloud Billow",      0.00f, &vp->billow_amp,        2.00f, 0.05f, 0.02f);
+                nk_property_float(ctx, "Glow Intensity",    0.30f, &vp->glow_intensity,    2.50f, 0.05f, 0.02f);
+                nk_property_float(ctx, "Smoke Under-Glow",  0.00f, &vp->smoke_underglow,   2.00f, 0.05f, 0.02f);
+                nk_property_float(ctx, "Air Spawn Height",  0.10f, &vp->air_height,        3.20f, 0.05f, 0.02f);
+
+                static const float vfx_col_r[2] = { 0.38f, 0.62f };
+                struct nk_colorf c_core = { vp->color_core[0], vp->color_core[1], vp->color_core[2], 1.0f };
+                nk_layout_row(ctx, NK_DYNAMIC, 22, 2, vfx_col_r);
+                nk_label_colored(ctx, "Core Color", NK_TEXT_LEFT, nk_rgba(154, 172, 202, 255));
+                if (nk_combo_begin_color(ctx, nk_rgb_cf(c_core), nk_vec2(230, 230))) {
+                    nk_layout_row_dynamic(ctx, 120, 1);
+                    c_core = nk_color_picker(ctx, c_core, NK_RGB);
+                    vp->color_core[0] = c_core.r; vp->color_core[1] = c_core.g; vp->color_core[2] = c_core.b;
+                    nk_combo_end(ctx);
+                }
+
+                struct nk_colorf c_flm = { vp->color_flame[0], vp->color_flame[1], vp->color_flame[2], 1.0f };
+                nk_layout_row(ctx, NK_DYNAMIC, 22, 2, vfx_col_r);
+                nk_label_colored(ctx, "Flame Color", NK_TEXT_LEFT, nk_rgba(154, 172, 202, 255));
+                if (nk_combo_begin_color(ctx, nk_rgb_cf(c_flm), nk_vec2(230, 230))) {
+                    nk_layout_row_dynamic(ctx, 120, 1);
+                    c_flm = nk_color_picker(ctx, c_flm, NK_RGB);
+                    vp->color_flame[0] = c_flm.r; vp->color_flame[1] = c_flm.g; vp->color_flame[2] = c_flm.b;
+                    nk_combo_end(ctx);
+                }
+
+                nk_layout_row_dynamic(ctx, 22, 4);
+                if (nk_button_label(ctx, "Fire"))   { vp->color_core[0]=1.00f; vp->color_core[1]=0.94f; vp->color_core[2]=0.42f; vp->color_flame[0]=0.98f; vp->color_flame[1]=0.30f; vp->color_flame[2]=0.08f; }
+                if (nk_button_label(ctx, "Plasma")) { vp->color_core[0]=0.84f; vp->color_core[1]=0.98f; vp->color_core[2]=1.00f; vp->color_flame[0]=0.14f; vp->color_flame[1]=0.56f; vp->color_flame[2]=1.00f; }
+                if (nk_button_label(ctx, "Arcane")) { vp->color_core[0]=1.00f; vp->color_core[1]=0.76f; vp->color_core[2]=0.98f; vp->color_flame[0]=0.62f; vp->color_flame[1]=0.18f; vp->color_flame[2]=0.96f; }
+                if (nk_button_label(ctx, "Toxic"))  { vp->color_core[0]=0.90f; vp->color_core[1]=1.00f; vp->color_core[2]=0.52f; vp->color_flame[0]=0.22f; vp->color_flame[1]=0.86f; vp->color_flame[2]=0.24f; }
+
+                nk_layout_row_dynamic(ctx, 20, 1);
+                if (nk_button_label(ctx, "Reset VFX Defaults")) { toon_vfx_reset_params(); }
+                nk_tree_pop(ctx);
+            }
+
             if (vfx_loop) {
-                loop_acc += u->time_params[1];
+                float eff_spd = (vp->speed > 0.1f) ? vp->speed : 0.1f;
+                loop_acc += u->time_params[1] * eff_spd;
                 float period = 1.05f;
                 if      (vfx_last == TOON_VFX_MUZZLE_FLASH)           period = 0.45f;
                 else if (vfx_last == TOON_VFX_GROUND_EXPLOSION_SMALL) period = 1.65f;
                 else if (vfx_last == TOON_VFX_GROUND_EXPLOSION_LARGE) period = 2.95f;
+                else if (vfx_last == TOON_VFX_AIR_EXPLOSION_SMALL)    period = 1.45f;
+                else if (vfx_last == TOON_VFX_AIR_EXPLOSION_LARGE)    period = 2.75f;
                 if (loop_acc >= period) {
                     loop_acc = 0.0f;
                     float sy = 0.25f, sz = 0.0f;
                     if (vfx_last == TOON_VFX_GROUND_SHOCKWAVE)            { sy = -0.95f; }
-                    else if (vfx_last == TOON_VFX_AIR_SHOCKWAVE)          { sy =  0.55f; }
-                    else if (vfx_last == TOON_VFX_MUZZLE_FLASH)           { sy =  0.10f; sz = 0.40f; }
+                    else if (vfx_last == TOON_VFX_AIR_SHOCKWAVE ||
+                             vfx_last == TOON_VFX_AIR_EXPLOSION_SMALL ||
+                             vfx_last == TOON_VFX_AIR_EXPLOSION_LARGE)    { sy = vp->air_height; }
+                    else if (vfx_last == TOON_VFX_MUZZLE_FLASH)           { sy = 0.10f; sz = 0.40f; }
                     else if (vfx_last == TOON_VFX_GROUND_EXPLOSION_SMALL ||
                              vfx_last == TOON_VFX_GROUND_EXPLOSION_LARGE) { sy = -0.98f; sz = 0.25f; }
-                    toon_vfx_trigger((ToonVfxId)vfx_last, 0.0f, sy, sz, vfx_scale);
+                    toon_vfx_trigger((ToonVfxId)vfx_last, 0.0f, sy, sz, vp->scale);
                 }
             }
 
+            nk_layout_row_dynamic(ctx, 18, 1);
             nk_label_colored(ctx, "-- Pressure Emerge (Camera Filter) --", NK_TEXT_LEFT, nk_rgba(154, 172, 202, 255));
             static const char* pressure_styles[] = { "Dark Menacing Ink", "Violet Aura", "White Speedlines" };
             int ps = (int)(u->play[7][3] + 0.5f);

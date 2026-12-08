@@ -249,7 +249,8 @@ vec3 eval_cel_smoke(vec3 N, vec3 V, vec3 L, float t, float seed, vec3 col_lit, v
     float fire_fade = (1.0 - smoothstep(0.08, 0.58, t)) * clamp(underglow_w, 0.0, 1.6);
     float under_m   = smoothstep(0.28, -0.55, N.y + (n - 0.5) * 0.30);
     float hot_step  = smoothstep(0.32, 0.68, under_m * fire_fade);
-    vec3 fire_tint  = mix(vec3(1.05, 0.42, 0.10), vec3(1.30, 0.82, 0.32), smoothstep(0.65, 1.0, under_m * fire_fade));
+    vec3 base_fire  = max(u_play(2).rgb, vec3(0.05));
+    vec3 fire_tint  = mix(base_fire * 1.15, mix(base_fire, vec3(1.38, 1.34, 1.15), 0.58), smoothstep(0.65, 1.0, under_m * fire_fade));
     col = mix(col, fire_tint, hot_step * 0.78);
 
     /* Crisp anime dark-ink contour around each cloud silhouette */
@@ -292,9 +293,35 @@ vec3 eval_cel_debris(vec3 N, vec3 V, vec3 L, float t, vec3 col_a, vec3 col_b) {
     vec3 col    = mix(col_b, col_a, band);
     /* Brief warm ember highlight right at launch */
     float hot = (1.0 - smoothstep(0.0, 0.25, t)) * smoothstep(0.55, 0.85, 1.0 - clamp(dot(N, V), 0.0, 1.0));
-    col += vec3(1.1, 0.52, 0.14) * hot * 0.7;
+    col += max(u_play(2).rgb, vec3(0.1)) * 1.25 * hot * 0.7;
     float ink = smoothstep(0.68, 0.82, 1.0 - clamp(dot(N, V), 0.0, 1.0));
     return mix(col, u_outline_color.rgb, ink * 0.85);
+}
+
+/* 12: Crisp Sakuga Spiked Anime Starburst Core (Air & Large Detonation Flash) */
+vec4 eval_air_starburst(vec2 p, float t, float seed, vec3 col_a, vec3 col_b) {
+    float r   = length(p);
+    if (r > 1.0) discard;
+    float ang = atan(p.y, p.x);
+
+    /* Quick explosive snap-out + crisp collapse */
+    float pop  = smoothstep(0.0, 0.10, t);
+    float fade = 1.0 - smoothstep(0.38, 1.0, t);
+    float env  = pop * fade;
+
+    /* Irregular anime star spikes (primary 7-ray + secondary 11-ray harmonics) */
+    float sp1 = pow(abs(cos(ang * 3.5 + seed * 6.2831)), 5.0);
+    float sp2 = pow(abs(sin(ang * 5.5 - seed * 9.4247)), 8.0);
+    float spike_r = (0.30 + 0.58 * sp1 + 0.36 * sp2) * mix(0.75, 1.05, pop) * (1.0 - t * 0.35);
+
+    float outer = 1.0 - smoothstep(spike_r - 0.05, spike_r + 0.02, r);
+    float inner = 1.0 - smoothstep(spike_r * 0.52 - 0.04, spike_r * 0.52 + 0.02, r);
+    float core  = 1.0 - smoothstep(0.18, 0.30, r);
+    float halo  = exp(-r * 4.2) * 0.65;
+
+    vec3 col = mix(col_b, col_a, clamp(inner * 1.1 + halo * 0.4, 0.0, 1.0));
+    col      = mix(col, vec3(1.45, 1.42, 1.32), clamp(core + inner * 0.55, 0.0, 1.0));
+    return vec4(col, clamp((outer + halo) * env, 0.0, 1.0));
 }
 
 void main() {
@@ -342,6 +369,8 @@ void main() {
         res = eval_shock_ring(p, t, seed, true, col_a, col_b);
     } else if (kind == 10) {
         res = eval_ground_scorch(p, t, seed, col_a, col_b);
+    } else if (kind == 12) {
+        res = eval_air_starburst(p, t, seed, col_a, col_b);
     }
 
     if (res.a < 0.005) discard;
