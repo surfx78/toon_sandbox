@@ -1,4 +1,5 @@
 #include "ui_panel.h"
+#include "preset_io.h"
 #include "shader_hotreload.h"
 #include "mesh_primitives.h"
 
@@ -202,6 +203,54 @@ void ui_build_frame(SandboxUiState* ui) {
             nk_property_float(ctx, "Wind Strength", 0.0f, &u->play[5][0], 1.0f, 0.02f, 0.01f);
             nk_property_float(ctx, "Wind Speed",    0.0f, &u->play[5][1], 5.0f, 0.1f,  0.05f);
             nk_property_float(ctx, "Dusk Mood",     0.0f, &u->play[5][3], 1.0f, 0.05f, 0.02f);
+            nk_tree_pop(ctx);
+        }
+        if (nk_tree_push(ctx, NK_TREE_TAB, "Shader Presets", NK_MAXIMIZED)) {
+            static ShaderPresetManager g_presets = {0};
+            if (!g_presets.initialized) {
+                g_presets.initialized = true;
+                shader_preset_capture_defaults(&g_presets, u);
+                snprintf(g_presets.input_name, sizeof(g_presets.input_name), "my_preset");
+                shader_preset_refresh(&g_presets);
+            }
+
+            nk_layout_row_dynamic(ctx, 24, 1);
+            if (g_presets.count > 0) {
+                if (g_presets.selected < 0 || g_presets.selected >= g_presets.count) g_presets.selected = 0;
+                g_presets.selected = nk_combo(ctx, g_presets.name_ptrs, g_presets.count, g_presets.selected, 22, nk_vec2(280, 160));
+                nk_layout_row_dynamic(ctx, 22, 3);
+                if (nk_button_label(ctx, "Load")) {
+                    shader_preset_load(&g_presets, g_presets.names[g_presets.selected], u);
+                }
+                if (nk_button_label(ctx, "Overwrite")) {
+                    shader_preset_save(&g_presets, g_presets.names[g_presets.selected], u);
+                }
+                if (nk_button_label(ctx, "Delete")) {
+                    shader_preset_delete(&g_presets, g_presets.names[g_presets.selected]);
+                }
+            } else {
+                nk_label(ctx, "No saved .preset files in presets/", NK_TEXT_LEFT);
+            }
+
+            nk_layout_row_dynamic(ctx, 24, 1);
+            nk_edit_string_zero_terminated(ctx, NK_EDIT_FIELD, g_presets.input_name, SHADER_PRESET_NAME_MAX - 1, nk_filter_ascii);
+
+            nk_layout_row_dynamic(ctx, 22, 3);
+            if (nk_button_label(ctx, "Save New")) {
+                shader_preset_save(&g_presets, g_presets.input_name, u);
+            }
+            if (nk_button_label(ctx, "Refresh")) {
+                shader_preset_refresh(&g_presets);
+                snprintf(g_presets.status_msg, sizeof(g_presets.status_msg), "Found %d preset(s)", g_presets.count);
+            }
+            if (nk_button_label(ctx, "Reset")) {
+                shader_preset_reset_defaults(&g_presets, u);
+            }
+
+            if (g_presets.status_msg[0]) {
+                nk_layout_row_dynamic(ctx, 18, 1);
+                nk_label(ctx, g_presets.status_msg, NK_TEXT_LEFT);
+            }
             nk_tree_pop(ctx);
         }
         // [[ANCHOR:UI_EXTRA_TABS]]
