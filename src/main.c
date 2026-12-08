@@ -125,7 +125,7 @@ static void init(void) {
     /* Meadow Wind & Sky Mood: play[5] = (wind_strength, wind_speed, show_grass, dusk_mood) */
     state.uber.play[5][0] = 0.32f; state.uber.play[5][1] = 1.75f; state.uber.play[5][2] = 1.0f; state.uber.play[5][3] = 0.22f;
     /* Pressure Emerge Filter: play[7] = (intensity, density, fall_speed, style 0=Ink 1=Violet 2=White) */
-    state.uber.play[7][0] = 0.0f;  state.uber.play[7][1] = 56.0f; state.uber.play[7][2] = 3.2f; state.uber.play[7][3] = 0.0f;
+    state.uber.play[7][0] = 0.0f;  state.uber.play[7][1] = 18.0f; state.uber.play[7][2] = 0.55f; state.uber.play[7][3] = 0.0f;
 
     state.samplers[SMP_SLOT_LINEAR_REPEAT] = sg_make_sampler(&(sg_sampler_desc){ .min_filter = SG_FILTER_LINEAR,  .mag_filter = SG_FILTER_LINEAR,  .wrap_u = SG_WRAP_REPEAT,        .wrap_v = SG_WRAP_REPEAT });
     state.samplers[SMP_SLOT_LINEAR_CLAMP]  = sg_make_sampler(&(sg_sampler_desc){ .min_filter = SG_FILTER_LINEAR,  .mag_filter = SG_FILTER_LINEAR,  .wrap_u = SG_WRAP_CLAMP_TO_EDGE, .wrap_v = SG_WRAP_CLAMP_TO_EDGE });

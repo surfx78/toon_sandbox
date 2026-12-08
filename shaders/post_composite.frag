@@ -30,62 +30,69 @@ vec3 apply_pressure_emerge(vec3 col, vec2 uv) {
     float intensity = clamp(u_play(7).x, 0.0, 1.0);
     if (intensity <= 0.001) return col;
 
-    float density = clamp(u_play(7).y, 15.0, 140.0);
-    float speed   = max(u_play(7).z, 0.1);
+    float density = clamp(u_play(7).y, 4.0, 60.0);
+    float speed   = clamp(u_play(7).z, 0.05, 3.5);
     int   style   = int(u_play(7).w + 0.5);
     float t       = u_time_params.x;
 
-    /* Two parallax falling layers of crisp vertical needles */
+    /* Two sparse parallax layers of pixel-crisp needles falling cleanly top -> bottom */
     float lines = 0.0;
     for (int layer = 0; layer < 2; ++layer) {
-        float l_dens = density * (layer == 0 ? 1.0 : 1.75);
-        float l_spd  = speed   * (layer == 0 ? 1.0 : 0.62);
-        float col_x  = uv.x * l_dens + float(layer) * 17.3;
+        float l_dens = density * (layer == 0 ? 1.0 : 0.65);
+        float l_spd  = speed   * (layer == 0 ? 1.0 : 0.68);
+        float col_x  = uv.x * l_dens + float(layer) * 7.31;
         float cid    = floor(col_x);
         float fx     = fract(col_x);
 
-        float h1 = uber_hash21(vec2(cid, float(layer) * 31.7 + 1.3));
-        float h2 = uber_hash21(vec2(cid, float(layer) * 59.1 + 7.9));
-        float h3 = uber_hash21(vec2(cid, float(layer) * 13.3 + 4.1));
+        float h_act   = uber_hash21(vec2(cid, float(layer) * 31.7 + 1.3));
+        float h_x     = uber_hash21(vec2(cid, float(layer) * 59.1 + 7.9));
+        float h_spd   = uber_hash21(vec2(cid, float(layer) * 13.3 + 4.1));
+        float h_phase = uber_hash21(vec2(cid, float(layer) * 91.3 + 2.7));
 
-        /* Keep columns sparse at low intensity and dense at high intensity */
-        float active_thr = mix(0.84, 0.26, intensity);
-        if (h1 > active_thr) {
-            float x_center = 0.25 + h2 * 0.50;
-            float half_w   = mix(0.035, 0.075, h3) * (layer == 0 ? 1.0 : 0.72);
-            float x_mask   = 1.0 - smoothstep(half_w * 0.35, half_w, abs(fx - x_center));
+        float active_thr = mix(0.76, 0.24, intensity);
+        if (h_act > active_thr) {
+            /* Full-screen drop cycle: enters above top (1.04) and exits completely below bottom */
+            float col_spd  = l_spd * mix(0.75, 1.25, h_spd);
+            float cycle_t  = t * col_spd + h_phase * 11.0;
+            float cycle_id = floor(cycle_t);
+            float prog     = fract(cycle_t);
 
-            /* Travel downward as t increases (uv.y + t * speed) */
-            float row_scale = mix(2.2, 4.4, h2);
-            float y_scroll  = uv.y * row_scale + t * l_spd * (0.75 + h3 * 0.65) + h1 * 23.0;
-            float rid       = floor(y_scroll);
-            float fy        = fract(y_scroll);
-            float rh        = uber_hash21(vec2(cid * 1.7, rid + float(layer) * 19.0));
+            float h_drop_x   = uber_hash21(vec2(cid * 3.1, cycle_id + float(layer) * 17.0));
+            float h_drop_len = uber_hash21(vec2(cid * 5.7, cycle_id + float(layer) * 43.0));
 
-            if (rh > 0.32) {
-                /* Sharp anime needle taper: crisp leading bottom tip, slender trailing top tail */
-                float y_mask = smoothstep(0.04, 0.22, fy) * (1.0 - smoothstep(0.32, 0.94, fy));
-                lines = max(lines, x_mask * y_mask * (layer == 0 ? 1.0 : 0.65));
+            float x_center = 0.16 + mix(h_x, h_drop_x, 0.55) * 0.68;
+            float line_len = mix(0.20, 0.44, h_drop_len) * (layer == 0 ? 1.0 : 0.80);
+            float head_y   = mix(1.04, -line_len - 0.04, prog);
+            float dy       = uv.y - head_y;
+
+            if (dy >= 0.0 && dy <= line_len) {
+                float u_along = dy / line_len; /* 0 = falling bottom tip, 1 = trailing top tail */
+                float taper   = smoothstep(0.0, 0.12, u_along) * (1.0 - smoothstep(0.20, 1.0, u_along));
+                float base_px = (layer == 0 ? 2.1 : 1.35) * mix(0.80, 1.25, h_drop_len);
+                float half_px = max(base_px * (0.22 + 0.78 * taper), 0.45);
+
+                float col_px  = u_viewport.x / l_dens;
+                float dist_px = abs(fx - x_center) * col_px;
+                float x_mask  = 1.0 - smoothstep(half_px * 0.35, half_px + 0.65, dist_px);
+                float y_alpha = smoothstep(0.0, 0.06, u_along) * (1.0 - smoothstep(0.28, 1.0, u_along));
+
+                lines = max(lines, x_mask * y_alpha * (layer == 0 ? 1.0 : 0.62));
             }
         }
     }
 
-    /* Subtle edge emphasis while still filling the full viewport at higher intensity */
-    vec2 c_dist = abs(uv - 0.5) * 2.0;
-    float edge  = smoothstep(0.10, 1.05, length(c_dist * vec2(1.05, 0.78)));
-    float mask  = lines * intensity * mix(mix(0.38, 0.92, intensity), 1.0, edge);
+    vec2  c_dist = abs(uv - 0.5) * 2.0;
+    float edge   = smoothstep(0.15, 1.15, length(c_dist * vec2(1.0, 0.85)));
+    float mask   = lines * intensity;
 
     if (style == 1) {
-        /* Violet anime spiritual pressure aura */
-        col = mix(col, col * vec3(0.76, 0.66, 0.96), intensity * edge * 0.45);
-        col = mix(col, vec3(0.68, 0.38, 1.05), mask * 0.85);
+        col = mix(col, col * vec3(0.78, 0.68, 0.96), intensity * edge * 0.40);
+        col = mix(col, vec3(0.70, 0.40, 1.08), mask * 0.88);
     } else if (style == 2) {
-        /* Crisp bright white/ice falling anime speedlines */
-        col = mix(col, vec3(0.98, 0.99, 1.05), mask * 0.88);
+        col = mix(col, vec3(0.98, 0.99, 1.05), mask * 0.90);
     } else {
-        /* Classic dark anime menacing ink pressure lines */
-        col = mix(col, col * vec3(0.70, 0.72, 0.82), intensity * edge * 0.42);
-        col = mix(col, vec3(0.05, 0.04, 0.09), mask * 0.92);
+        col = mix(col, col * vec3(0.72, 0.74, 0.84), intensity * edge * 0.38);
+        col = mix(col, vec3(0.05, 0.04, 0.09), mask * 0.94);
     }
     return col;
 }
