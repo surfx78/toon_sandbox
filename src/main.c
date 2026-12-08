@@ -11,6 +11,7 @@
 #include "mesh_primitives.h"
 #include "asset_loader.h"
 #include "gltf_model.h"
+#include "toon_vfx.h"
 #include "ui_panel.h"
 #include "render_passes.h"
 #include "vfx_compute.h"
@@ -123,6 +124,8 @@ static void init(void) {
     state.uber.play[4][0] = 0.20f; state.uber.play[4][1] = 0.28f; state.uber.play[4][2] = 0.56f; state.uber.play[4][3] = 0.85f;
     /* Meadow Wind & Sky Mood: play[5] = (wind_strength, wind_speed, show_grass, dusk_mood) */
     state.uber.play[5][0] = 0.32f; state.uber.play[5][1] = 1.75f; state.uber.play[5][2] = 1.0f; state.uber.play[5][3] = 0.22f;
+    /* Pressure Emerge Filter: play[7] = (intensity, density, fall_speed, style 0=Ink 1=Violet 2=White) */
+    state.uber.play[7][0] = 0.0f;  state.uber.play[7][1] = 56.0f; state.uber.play[7][2] = 3.2f; state.uber.play[7][3] = 0.0f;
 
     state.samplers[SMP_SLOT_LINEAR_REPEAT] = sg_make_sampler(&(sg_sampler_desc){ .min_filter = SG_FILTER_LINEAR,  .mag_filter = SG_FILTER_LINEAR,  .wrap_u = SG_WRAP_REPEAT,        .wrap_v = SG_WRAP_REPEAT });
     state.samplers[SMP_SLOT_LINEAR_CLAMP]  = sg_make_sampler(&(sg_sampler_desc){ .min_filter = SG_FILTER_LINEAR,  .mag_filter = SG_FILTER_LINEAR,  .wrap_u = SG_WRAP_CLAMP_TO_EDGE, .wrap_v = SG_WRAP_CLAMP_TO_EDGE });
@@ -273,6 +276,7 @@ static void frame(void) {
         float rest_y = (state.active_mesh == MESH_PRESET_SPHERE) ? -0.15f : ((state.active_mesh == MESH_PRESET_CUBE) ? -0.40f : -0.50f);
         props[prop_count++] = (SceneProp){ .mesh = &state.meshes[state.active_mesh], .pos = {0.0f, rest_y, 0.0f}, .scale = 1.0f };
     }
+    toon_vfx_update(state.uber.time_params[1]);
     passes_execute(&state.passes, &state.uber, props, prop_count, gprops, gcount, &state.ground_mesh, active_grass, &state.assets, state.samplers);
     // [[ANCHOR:FRAME_PASSES_END]]
 

@@ -1,4 +1,5 @@
 #include "render_passes.h"
+#include "toon_vfx.h"
 #include "sokol_glue.h"
 #include "ui_panel.h"
 #include <string.h>
@@ -169,6 +170,7 @@ void passes_init(SandboxRenderPasses* rp, int fb_w, int fb_h) {
     hotreload_init_program(&rp->post_prog, "post_composite", "shaders/post_composite.vert", "shaders/post_composite.frag", build_post_pip, NULL);
     hotreload_init_program(&rp->grass_prog, "grass_field", "shaders/grass_field.vert", "shaders/grass_field.frag", build_grass_pip, NULL);
     if (rp->toon_prog.shader.id != SG_INVALID_ID) rp->toon_ds_pip = build_toon_ds_pip(rp->toon_prog.shader);
+    toon_vfx_init();
     // [[ANCHOR:PASSES_INIT_EXTRA]]
 }
 
@@ -200,6 +202,7 @@ void passes_poll_hotreload(SandboxRenderPasses* rp, bool force) {
     hotreload_poll_and_swap(&rp->post_prog, force);
     hotreload_poll_and_swap(&rp->hull_prog, force);
     hotreload_poll_and_swap(&rp->grass_prog, force);
+    toon_vfx_poll_hotreload(force);
     // [[ANCHOR:PASSES_POLL_EXTRA]]
 }
 
@@ -391,6 +394,7 @@ void passes_execute(SandboxRenderPasses* rp, const UberUniforms* uber,
     if (rp->external_vfx && uber->play[0][2] > 0.5f) {
         vfx_draw_3d(rp->external_vfx, uber, assets, samplers);
     }
+    toon_vfx_draw(uber);
     // [[ANCHOR:VFX_3D_DRAW_HOOK]]
     sg_end_pass();
 
@@ -421,5 +425,6 @@ void passes_destroy(SandboxRenderPasses* rp) {
     sg_destroy_image(rp->shadow_depth_img);
     hotreload_destroy(&rp->hull_prog);
     hotreload_destroy(&rp->grass_prog);
+    toon_vfx_destroy();
     // [[ANCHOR:PASSES_DESTROY_EXTRA]]
 }
