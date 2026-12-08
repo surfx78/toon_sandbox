@@ -1,5 +1,6 @@
 #include "ui_panel.h"
 #include "preset_io.h"
+
 #include "shader_hotreload.h"
 #include "mesh_primitives.h"
 
@@ -11,6 +12,132 @@
 #define NK_INCLUDE_DEFAULT_FONT
 #include "nuklear.h"
 #include "sokol_nuklear.h"
+
+static void apply_sandbox_ui_theme(struct nk_context* ctx) {
+    struct nk_style* s = &ctx->style;
+
+    /* Base panel & typography */
+    s->text.color               = nk_rgba(226, 232, 242, 255);
+    s->window.background        = nk_rgba(24, 27, 34, 242);
+    s->window.fixed_background  = nk_style_item_color(nk_rgba(24, 27, 34, 242));
+    s->window.border_color      = nk_rgba(64, 76, 98, 255);
+    s->window.border            = 1.0f;
+    s->window.combo_border_color = nk_rgba(98, 152, 235, 255);
+    s->window.combo_border      = 1.5f;
+    s->window.padding           = nk_vec2(8.0f, 8.0f);
+    s->window.spacing           = nk_vec2(4.0f, 4.0f);
+
+    s->window.header.normal       = nk_style_item_color(nk_rgba(18, 22, 30, 255));
+    s->window.header.hover        = nk_style_item_color(nk_rgba(18, 22, 30, 255));
+    s->window.header.active       = nk_style_item_color(nk_rgba(24, 30, 42, 255));
+    s->window.header.label_normal = nk_rgba(240, 245, 255, 255);
+    s->window.header.label_hover  = nk_rgba(240, 245, 255, 255);
+    s->window.header.label_active = nk_rgba(140, 195, 255, 255);
+
+    /* PARENT collapsible sections (NK_TREE_TAB): bold steel-blue header bar + 16px child indent */
+    s->tab.background   = nk_style_item_color(nk_rgba(44, 66, 102, 255));
+    s->tab.border_color = nk_rgba(92, 138, 208, 255);
+    s->tab.text         = nk_rgba(245, 248, 255, 255);
+    s->tab.border       = 1.5f;
+    s->tab.rounding     = 4.0f;
+    s->tab.indent       = 16.0f;
+    s->tab.padding      = nk_vec2(6.0f, 5.0f);
+    s->tab.spacing      = nk_vec2(6.0f, 4.0f);
+
+    s->tab.tab_minimize_button.normal          = nk_style_item_color(nk_rgba(68, 106, 166, 255));
+    s->tab.tab_minimize_button.hover           = nk_style_item_color(nk_rgba(92, 140, 212, 255));
+    s->tab.tab_minimize_button.active          = nk_style_item_color(nk_rgba(110, 162, 236, 255));
+    s->tab.tab_minimize_button.border_color    = nk_rgba(120, 170, 240, 255);
+    s->tab.tab_minimize_button.border          = 0.0f;
+    s->tab.tab_minimize_button.rounding        = 3.0f;
+    s->tab.tab_minimize_button.text_background = nk_rgba(68, 106, 166, 255);
+    s->tab.tab_minimize_button.text_normal     = nk_rgba(245, 250, 255, 255);
+    s->tab.tab_minimize_button.text_hover      = nk_rgba(255, 255, 255, 255);
+    s->tab.tab_minimize_button.text_active     = nk_rgba(255, 255, 255, 255);
+    s->tab.tab_maximize_button                 = s->tab.tab_minimize_button;
+
+    /* CHILD dropdowns (nk_combo): dark recessed well + distinct right chevron button */
+    s->combo.normal          = nk_style_item_color(nk_rgba(16, 19, 25, 255));
+    s->combo.hover           = nk_style_item_color(nk_rgba(22, 27, 36, 255));
+    s->combo.active          = nk_style_item_color(nk_rgba(28, 35, 48, 255));
+    s->combo.border_color    = nk_rgba(74, 84, 104, 255);
+    s->combo.label_normal    = nk_rgba(220, 228, 240, 255);
+    s->combo.label_hover     = nk_rgba(245, 248, 255, 255);
+    s->combo.label_active    = nk_rgba(145, 200, 255, 255);
+    s->combo.symbol_normal   = nk_rgba(180, 205, 240, 255);
+    s->combo.symbol_hover    = nk_rgba(245, 250, 255, 255);
+    s->combo.symbol_active   = nk_rgba(145, 200, 255, 255);
+    s->combo.border          = 1.0f;
+    s->combo.rounding        = 3.0f;
+    s->combo.content_padding = nk_vec2(6.0f, 3.0f);
+    s->combo.button_padding  = nk_vec2(4.0f, 3.0f);
+
+    s->combo.button.normal          = nk_style_item_color(nk_rgba(48, 56, 72, 255));
+    s->combo.button.hover           = nk_style_item_color(nk_rgba(68, 96, 142, 255));
+    s->combo.button.active          = nk_style_item_color(nk_rgba(86, 130, 196, 255));
+    s->combo.button.border_color    = nk_rgba(74, 84, 104, 255);
+    s->combo.button.border          = 0.0f;
+    s->combo.button.rounding        = 2.0f;
+    s->combo.button.text_background = nk_rgba(48, 56, 72, 255);
+    s->combo.button.text_normal     = nk_rgba(210, 224, 245, 255);
+    s->combo.button.text_hover      = nk_rgba(255, 255, 255, 255);
+    s->combo.button.text_active     = nk_rgba(255, 255, 255, 255);
+
+    /* Dropdown popup list items */
+    s->selectable.normal              = nk_style_item_color(nk_rgba(20, 24, 32, 255));
+    s->selectable.hover               = nk_style_item_color(nk_rgba(56, 98, 164, 255));
+    s->selectable.pressed             = nk_style_item_color(nk_rgba(74, 126, 206, 255));
+    s->selectable.normal_active       = nk_style_item_color(nk_rgba(42, 74, 126, 255));
+    s->selectable.hover_active        = nk_style_item_color(nk_rgba(64, 112, 186, 255));
+    s->selectable.pressed_active      = nk_style_item_color(nk_rgba(80, 134, 214, 255));
+    s->selectable.text_normal         = nk_rgba(216, 224, 238, 255);
+    s->selectable.text_hover          = nk_rgba(255, 255, 255, 255);
+    s->selectable.text_pressed        = nk_rgba(255, 255, 255, 255);
+    s->selectable.text_normal_active  = nk_rgba(255, 255, 255, 255);
+    s->selectable.text_hover_active   = nk_rgba(255, 255, 255, 255);
+    s->selectable.text_pressed_active = nk_rgba(255, 255, 255, 255);
+    s->selectable.rounding            = 2.0f;
+
+    /* Sliders/properties, buttons, checkboxes, and text inputs */
+    s->property.normal       = nk_style_item_color(nk_rgba(26, 30, 39, 255));
+    s->property.hover        = nk_style_item_color(nk_rgba(32, 38, 50, 255));
+    s->property.active       = nk_style_item_color(nk_rgba(38, 46, 62, 255));
+    s->property.border_color = nk_rgba(56, 64, 80, 255);
+    s->property.border       = 1.0f;
+    s->property.rounding     = 3.0f;
+
+    s->button.normal       = nk_style_item_color(nk_rgba(48, 55, 70, 255));
+    s->button.hover        = nk_style_item_color(nk_rgba(66, 86, 120, 255));
+    s->button.active       = nk_style_item_color(nk_rgba(82, 122, 184, 255));
+    s->button.border_color = nk_rgba(78, 90, 112, 255);
+    s->button.border       = 1.0f;
+    s->button.rounding     = 3.0f;
+    s->button.text_normal  = nk_rgba(232, 238, 248, 255);
+    s->button.text_hover   = nk_rgba(255, 255, 255, 255);
+    s->button.text_active  = nk_rgba(255, 255, 255, 255);
+
+    s->checkbox.normal        = nk_style_item_color(nk_rgba(18, 22, 30, 255));
+    s->checkbox.hover         = nk_style_item_color(nk_rgba(28, 34, 46, 255));
+    s->checkbox.active        = nk_style_item_color(nk_rgba(34, 42, 58, 255));
+    s->checkbox.border_color  = nk_rgba(86, 102, 130, 255);
+    s->checkbox.cursor_normal = nk_style_item_color(nk_rgba(92, 156, 245, 255));
+    s->checkbox.cursor_hover  = nk_style_item_color(nk_rgba(122, 180, 255, 255));
+
+    s->edit.normal       = nk_style_item_color(nk_rgba(16, 19, 25, 255));
+    s->edit.hover        = nk_style_item_color(nk_rgba(20, 24, 32, 255));
+    s->edit.active       = nk_style_item_color(nk_rgba(24, 30, 42, 255));
+    s->edit.border_color = nk_rgba(78, 92, 118, 255);
+    s->edit.border       = 1.0f;
+    s->edit.rounding     = 3.0f;
+}
+
+static int ui_labeled_combo(struct nk_context* ctx, const char* label,
+                            const char** items, int count, int selected, int popup_h) {
+    static const float ratios[2] = { 0.34f, 0.66f };
+    nk_layout_row(ctx, NK_DYNAMIC, 24, 2, ratios);
+    nk_label_colored(ctx, label, NK_TEXT_LEFT, nk_rgba(154, 172, 202, 255));
+    return nk_combo(ctx, items, count, selected, 22, nk_vec2(220.0f, (float)popup_h));
+}
 #include <stdio.h>
 #include <string.h>
 
@@ -28,6 +155,8 @@ bool ui_handle_event(const sapp_event* ev) {
 
 void ui_build_frame(SandboxUiState* ui) {
     struct nk_context* ctx = snk_new_frame();
+    static bool ui_theme_applied = false;
+    if (!ui_theme_applied) { apply_sandbox_ui_theme(ctx); ui_theme_applied = true; }
 
     /* On-Screen Shader Compilation Error Banner */
     const char* err = hotreload_get_last_error();
@@ -63,14 +192,15 @@ void ui_build_frame(SandboxUiState* ui) {
         static const char* outline_names[] = { "Off", "Inverted-Hull", "Screen-Space", "Both" };
 
         nk_layout_row_dynamic(ctx, 24, 1);
-        *ui->active_mesh = nk_combo(ctx, mesh_names, MESH_PRESET_COUNT, *ui->active_mesh, 22, nk_vec2(280, 120));
-        ui->assets->active_ramp = nk_combo(ctx, ramp_names, RAMP_PRESET_COUNT, ui->assets->active_ramp, 22, nk_vec2(280, 120));
+        *ui->active_mesh = ui_labeled_combo(ctx, "Scene", mesh_names, MESH_PRESET_COUNT, *ui->active_mesh, (int)(120));
+        ui->assets->active_ramp = ui_labeled_combo(ctx, "Toon Ramp", ramp_names, RAMP_PRESET_COUNT, ui->assets->active_ramp, (int)(120));
 
         int dbg = (int)u->debug_params[0];
-        dbg = nk_combo(ctx, debug_names, DEBUG_VIEW_COUNT, dbg, 22, nk_vec2(280, 180));
+        dbg = ui_labeled_combo(ctx, "Debug View", debug_names, DEBUG_VIEW_COUNT, dbg, (int)(180));
         u->debug_params[0] = (float)dbg;
 
         /* Toon & Lighting */
+        nk_layout_row_dynamic(ctx, 4, 1); nk_spacing(ctx, 1); /* tab gap */
         if (nk_tree_push(ctx, NK_TREE_TAB, "Toon & Shadows", NK_MAXIMIZED)) {
             nk_layout_row_dynamic(ctx, 20, 1);
             int use_ramp = u->debug_params[1] > 0.5f ? 1 : 0;
@@ -88,10 +218,11 @@ void ui_build_frame(SandboxUiState* ui) {
         }
 
         /* Dual Outline Controls */
+        nk_layout_row_dynamic(ctx, 4, 1); nk_spacing(ctx, 1); /* tab gap */
         if (nk_tree_push(ctx, NK_TREE_TAB, "Outlines (Dual Mode)", NK_MINIMIZED)) {
             nk_layout_row_dynamic(ctx, 24, 1);
             int om = (int)u->outline_params[2];
-            om = nk_combo(ctx, outline_names, 4, om, 22, nk_vec2(280, 140));
+            om = ui_labeled_combo(ctx, "Outline", outline_names, 4, om, (int)(140));
             u->outline_params[2] = (float)om;
             nk_property_float(ctx, "Hull Thickness", 0.0f, &u->outline_params[0], 0.15f, 0.002f, 0.001f);
             nk_property_float(ctx, "Dist Scale",     0.0f, &u->outline_params[1], 2.0f, 0.05f, 0.02f);
@@ -100,6 +231,7 @@ void ui_build_frame(SandboxUiState* ui) {
         }
 
         /* 8 Spare Playground vec4 Slots */
+        nk_layout_row_dynamic(ctx, 4, 1); nk_spacing(ctx, 1); /* tab gap */
         if (nk_tree_push(ctx, NK_TREE_TAB, "Playground Slots (u_play[0..7])", NK_MINIMIZED)) {
             char lbl[32];
             for (int p = 0; p < 8; ++p) {
@@ -111,6 +243,7 @@ void ui_build_frame(SandboxUiState* ui) {
             }
             nk_tree_pop(ctx);
         }
+        nk_layout_row_dynamic(ctx, 4, 1); nk_spacing(ctx, 1); /* tab gap */
         if (nk_tree_push(ctx, NK_TREE_TAB, "2D/3D Compute VFX", NK_MINIMIZED)) {
             nk_layout_row_dynamic(ctx, 20, 1);
             int vfx_on = u->debug_params[2] > 0.5f ? 1 : 0;
@@ -125,6 +258,7 @@ void ui_build_frame(SandboxUiState* ui) {
             nk_property_float(ctx, "Blink Speed",    0.0f, &u->play[0][3], 4.0f, 0.1f, 0.05f);
             nk_tree_pop(ctx);
         }
+        nk_layout_row_dynamic(ctx, 4, 1); nk_spacing(ctx, 1); /* tab gap */
         if (nk_tree_push(ctx, NK_TREE_TAB, "Shadow Style (Exclusive)", NK_MAXIMIZED)) {
             static const char* shadow_types[] = { "Flat Cel", "Ink Hatches", "Halftone Dots" };
             static const char* map_names[]    = { "Screen-Space", "Mesh UVs", "View-Stabilized" };
@@ -134,7 +268,7 @@ void ui_build_frame(SandboxUiState* ui) {
             nk_layout_row_dynamic(ctx, 24, 1);
             int st = (int)(u->play[1][0] + 0.5f);
             if (st < 0) st = 0; if (st > 2) st = 2;
-            st = nk_combo(ctx, shadow_types, 3, st, 22, nk_vec2(280, 120));
+            st = ui_labeled_combo(ctx, "Shadow", shadow_types, 3, st, (int)(120));
             u->play[1][0] = (float)st;
 
             if (st == 0) {
@@ -143,7 +277,7 @@ void ui_build_frame(SandboxUiState* ui) {
             } else {
                 int mm = (int)(u->play[1][2] + 0.5f);
                 if (mm < 0) mm = 0; if (mm > 2) mm = 2;
-                mm = nk_combo(ctx, map_names, 3, mm, 22, nk_vec2(280, 120));
+                mm = ui_labeled_combo(ctx, "Mapping", map_names, 3, mm, (int)(120));
                 u->play[1][2] = (float)mm;
 
                 nk_layout_row_dynamic(ctx, 20, 1);
@@ -159,12 +293,12 @@ void ui_build_frame(SandboxUiState* ui) {
                     nk_layout_row_dynamic(ctx, 24, 1);
                     int ds = (int)(u->play[3][2] + 0.5f);
                     if (ds < 0) ds = 0; if (ds > 3) ds = 3;
-                    ds = nk_combo(ctx, dot_styles, 4, ds, 22, nk_vec2(280, 140));
+                    ds = ui_labeled_combo(ctx, "Dot Style", dot_styles, 4, ds, (int)(140));
                     u->play[3][2] = (float)ds;
 
                     int dcm = (int)(u->play[3][3] + 0.5f);
                     if (dcm < 0) dcm = 0; if (dcm > 1) dcm = 1;
-                    dcm = nk_combo(ctx, dot_cmodes, 2, dcm, 22, nk_vec2(280, 90));
+                    dcm = ui_labeled_combo(ctx, "Dot Color", dot_cmodes, 2, dcm, (int)(90));
                     u->play[3][3] = (float)dcm;
 
                     nk_layout_row_dynamic(ctx, 20, 1);
@@ -174,8 +308,10 @@ void ui_build_frame(SandboxUiState* ui) {
 
                     if (dcm == 0) {
                         struct nk_colorf dc = { u->play[4][0], u->play[4][1], u->play[4][2], 1.0f };
-                        nk_layout_row_dynamic(ctx, 24, 1);
-                        if (nk_combo_begin_color(ctx, nk_rgb_cf(dc), nk_vec2(260, 240))) {
+                        static const float col_r[2] = { 0.34f, 0.66f };
+                        nk_layout_row(ctx, NK_DYNAMIC, 24, 2, col_r);
+                        nk_label_colored(ctx, "Dot Ink", NK_TEXT_LEFT, nk_rgba(154, 172, 202, 255));
+                        if (nk_combo_begin_color(ctx, nk_rgb_cf(dc), nk_vec2(240, 240))) {
                             nk_layout_row_dynamic(ctx, 130, 1);
                             dc = nk_color_picker(ctx, dc, NK_RGB);
                             nk_layout_row_dynamic(ctx, 20, 1);
@@ -195,6 +331,7 @@ void ui_build_frame(SandboxUiState* ui) {
             }
             nk_tree_pop(ctx);
         }
+        nk_layout_row_dynamic(ctx, 4, 1); nk_spacing(ctx, 1); /* tab gap */
         if (nk_tree_push(ctx, NK_TREE_TAB, "Grass Meadow & Mood", NK_MAXIMIZED)) {
             nk_layout_row_dynamic(ctx, 20, 1);
             int grass_on = u->play[5][2] > 0.5f ? 1 : 0;
@@ -205,6 +342,7 @@ void ui_build_frame(SandboxUiState* ui) {
             nk_property_float(ctx, "Dusk Mood",     0.0f, &u->play[5][3], 1.0f, 0.05f, 0.02f);
             nk_tree_pop(ctx);
         }
+        nk_layout_row_dynamic(ctx, 4, 1); nk_spacing(ctx, 1); /* tab gap */
         if (nk_tree_push(ctx, NK_TREE_TAB, "Shader Presets", NK_MAXIMIZED)) {
             static ShaderPresetManager g_presets = {0};
             if (!g_presets.initialized) {
@@ -217,7 +355,7 @@ void ui_build_frame(SandboxUiState* ui) {
             nk_layout_row_dynamic(ctx, 24, 1);
             if (g_presets.count > 0) {
                 if (g_presets.selected < 0 || g_presets.selected >= g_presets.count) g_presets.selected = 0;
-                g_presets.selected = nk_combo(ctx, g_presets.name_ptrs, g_presets.count, g_presets.selected, 22, nk_vec2(280, 160));
+                g_presets.selected = ui_labeled_combo(ctx, "Preset", g_presets.name_ptrs, g_presets.count, g_presets.selected, (int)(160));
                 nk_layout_row_dynamic(ctx, 22, 3);
                 if (nk_button_label(ctx, "Load")) {
                     shader_preset_load(&g_presets, g_presets.names[g_presets.selected], u);
