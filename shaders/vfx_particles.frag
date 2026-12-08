@@ -7,10 +7,9 @@ void main() {
     float r2 = dot(d, d);
     if (r2 > 1.0) discard;
 
-    /* Soft bioluminescent aura + crisp bright firefly lantern core */
-    float halo = exp(-r2 * 4.8) * (1.0 - r2);
-    float core = smoothstep(0.24, 0.05, r2);
-    vec3 col   = mix(v_col.rgb, vec3(1.0, 1.0, 0.88), core * 0.9);
-    float alpha = clamp((halo * 0.85 + core) * v_glow * v_col.a, 0.0, 1.0);
+    float halo  = exp(-r2 * 4.5) * (1.0 - r2);
+    float core  = smoothstep(0.22, 0.03, r2);
+    vec3 col    = mix(v_col.rgb * 1.15, vec3(1.35, 1.32, 1.02), core);
+    float alpha = clamp((halo * 0.75 + core * 1.1) * v_glow * v_col.a, 0.0, 1.0);
     frag_color  = vec4(col, alpha);
 }

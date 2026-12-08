@@ -17,15 +17,19 @@ static sg_pipeline build_particle_draw_pip(sg_shader shd, void* ud) {
     return sg_make_pipeline(&(sg_pipeline_desc){
         .shader = shd,
         .primitive_type = SG_PRIMITIVETYPE_POINTS,
-        .colors[0].pixel_format = SG_PIXELFORMAT_RGBA8,
-        .colors[0].blend = {
-            .enabled = true,
-            .src_factor_rgb = SG_BLENDFACTOR_SRC_ALPHA,
-            .dst_factor_rgb = SG_BLENDFACTOR_ONE, /* Additive stylized anime sparks */
+        .colors[0] = {
+            .pixel_format = SG_PIXELFORMAT_RGBA8,
+            .blend = {
+                .enabled = true,
+                .src_factor_rgb = SG_BLENDFACTOR_SRC_ALPHA,
+                .dst_factor_rgb = SG_BLENDFACTOR_ONE,
+                .src_factor_alpha = SG_BLENDFACTOR_ZERO,
+                .dst_factor_alpha = SG_BLENDFACTOR_ONE
+            }
         },
         .depth = { .pixel_format = SG_PIXELFORMAT_DEPTH, .compare = SG_COMPAREFUNC_LESS_EQUAL, .write_enabled = false },
         .sample_count = 1,
-        .label = "vfx_particle_draw_pip"
+        .label = "vfx_particles_draw_pip"
     });
 }
 

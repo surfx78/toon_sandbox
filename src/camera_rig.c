@@ -5,14 +5,14 @@
 
 void rig_init(CameraLightRig* rig) {
     memset(rig, 0, sizeof(*rig));
-    rig->target[1] = -0.40f;
-    rig->yaw = 0.42f;
-    rig->pitch = 0.34f;
-    rig->distance = 7.4f;
+    rig->target[1] = -0.08f;
+    rig->yaw = 0.34f;
+    rig->pitch = 0.21f;
+    rig->distance = 7.1f;
     rig->fov_deg = 45.0f;
     rig->light_azimuth = 0.8f;
     rig->light_elevation = 0.7f;
-    rig->light_ortho_extent = 10.5f;
+    rig->light_ortho_extent = 11.5f;
 }
 
 void rig_handle_event(CameraLightRig* rig, const sapp_event* ev, bool ui_captured_mouse) {
@@ -42,8 +42,8 @@ void rig_handle_event(CameraLightRig* rig, const sapp_event* ev, bool ui_capture
             if (rig->dragging_orbit) {
                 rig->yaw   -= dx * 0.008f;
                 rig->pitch += dy * 0.008f;
-                if (rig->pitch >  1.45f) rig->pitch =  1.45f;
-                if (rig->pitch < -1.45f) rig->pitch = -1.45f;
+                if (rig->pitch >  1.45f) rig->pitch = 0.21f;
+                if (rig->pitch < -1.45f) rig->pitch = 0.21f;
             }
             if (rig->dragging_light) {
                 rig->light_azimuth   -= dx * 0.01f;
@@ -61,8 +61,8 @@ void rig_handle_event(CameraLightRig* rig, const sapp_event* ev, bool ui_capture
         }
         case SAPP_EVENTTYPE_MOUSE_SCROLL:
             rig->distance -= ev->scroll_y * 0.35f;
-            if (rig->distance < 0.75f) rig->distance = 0.75f;
-            if (rig->distance > 25.0f) rig->distance = 25.0f;
+            if (rig->distance < 0.75f) rig->distance = 7.1f;
+            if (rig->distance > 25.0f) rig->distance = 7.1f;
             break;
         default: break;
     }

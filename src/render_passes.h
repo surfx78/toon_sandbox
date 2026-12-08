@@ -23,6 +23,7 @@ typedef struct GltfProp {
     float rot_y;
     float rot_x;
     float scale;
+    float wind_weight;
 } GltfProp;
 
 typedef struct {

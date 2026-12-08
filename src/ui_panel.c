@@ -147,7 +147,7 @@ void ui_build_frame(SandboxUiState* ui) {
 
                 nk_layout_row_dynamic(ctx, 20, 1);
                 nk_property_float(ctx, "Pattern Strength", 0.0f,   &u->play[2][3], 1.0f,   0.05f, 0.02f);
-                nk_property_float(ctx, "Pattern Scale",    1.0f,   &u->play[1][1], 40.0f,  0.5f,  0.2f);
+                nk_property_float(ctx, "Pattern Scale",    1.0f,   &u->play[1][1], 80.0f,  0.5f,  0.2f);
                 nk_property_float(ctx, "Pattern Angle",   -180.0f, &u->play[2][0], 180.0f, 5.0f,  1.0f);
                 nk_property_float(ctx, "Ink Sharpness",    0.2f,   &u->play[2][1], 4.0f,   0.1f,  0.05f);
                 nk_property_float(ctx, "Paper Grain",      0.0f,   &u->play[2][2], 0.5f,   0.02f, 0.01f);

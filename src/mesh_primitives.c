@@ -139,7 +139,7 @@ SandboxMesh mesh_create_cube(float size) {
             verts[v].uv[0] = uvs[c][0];
             verts[v].uv[1] = uvs[c][1];
             /* Warm sandstone tint (high R keeps inverted-hull outlines crisp) */
-            verts[v].color[0] = 0.94f; verts[v].color[1] = 0.80f; verts[v].color[2] = 0.68f; verts[v].color[3] = 1.0f;
+            verts[v].color[0] = 0.95f; verts[v].color[1] = 0.78f; verts[v].color[2] = 0.54f; verts[v].color[3] = 1.0f;
         }
         uint32_t base = (uint32_t)(f * 4);
         idx[f * 6 + 0] = base + 0; idx[f * 6 + 1] = base + 2; idx[f * 6 + 2] = base + 1;

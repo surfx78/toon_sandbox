@@ -104,18 +104,25 @@ static void init(void) {
     state.uber.toon_params[0]    = 0.15f; state.uber.toon_params[1] = 0.04f; state.uber.toon_params[2] = 3.5f; state.uber.toon_params[3] = 0.65f;
     state.uber.outline_params[0] = 0.025f; state.uber.outline_params[1] = 0.5f; state.uber.outline_params[2] = (float)OUTLINE_MODE_INVERTED_HULL; state.uber.outline_params[3] = 0.25f;
     state.uber.outline_color[0]  = 0.06f; state.uber.outline_color[1] = 0.04f; state.uber.outline_color[2] = 0.08f; state.uber.outline_color[3] = 1.0f;
-    /* 3D Compute Particles: play[0] = (swirl_add, size_scale, enable_3d, rise_scale) */
-    state.uber.play[0][0] = 0.0f;  state.uber.play[0][1] = 1.0f;  state.uber.play[0][2] = 1.0f; state.uber.play[0][3] = 1.0f;
-    /* Exclusive Shadow Style: play[1] = (shadow_type 0=Cel 1=Hatch 2=Dots, scale, map_mode, cross_depth) */
-    state.uber.play[1][0] = 2.0f;  state.uber.play[1][1] = 10.0f; state.uber.play[1][2] = 0.0f; state.uber.play[1][3] = 0.55f;
+    /* Curated Golden-Hour Anime Lighting, Shadow & Outline Defaults */
+    state.uber.light_color[0]    = 1.04f; state.uber.light_color[1]   = 0.96f; state.uber.light_color[2]   = 0.84f; state.uber.light_color[3]   = 1.15f;
+    state.uber.shadow_tint[0]    = 0.32f; state.uber.shadow_tint[1]   = 0.40f; state.uber.shadow_tint[2]   = 0.60f; state.uber.shadow_tint[3]   = 0.0025f;
+    state.uber.shadow_params[0]  = 0.04f;
+    state.uber.toon_params[0]    = 0.08f; state.uber.toon_params[1]   = 0.045f; state.uber.toon_params[2]  = 3.20f; state.uber.toon_params[3]   = 0.52f;
+    state.uber.outline_params[0] = 0.014f; state.uber.outline_params[1] = 0.35f; state.uber.outline_params[2] = (float)OUTLINE_MODE_INVERTED_HULL;
+    state.uber.outline_color[0]  = 0.13f; state.uber.outline_color[1] = 0.11f; state.uber.outline_color[2] = 0.20f; state.uber.outline_color[3] = 1.0f;
+    /* 3D Roaming Fireflies: play[0] = (wander_speed, size_scale, enable_3d, blink_speed) */
+    state.uber.play[0][0] = 0.35f; state.uber.play[0][1] = 1.15f; state.uber.play[0][2] = 1.0f; state.uber.play[0][3] = 1.10f;
+    /* Exclusive Shadow Style: play[1] = (0=Flat Cel, 1=Ink Hatches, 2=Halftone Dots; scale, map_mode, cross_depth) */
+    state.uber.play[1][0] = 0.0f;  state.uber.play[1][1] = 10.0f; state.uber.play[1][2] = 0.0f; state.uber.play[1][3] = 0.55f;
     /* Ink Pattern Style: play[2] = (angle_deg, sharpness, grain, pattern_strength) */
-    state.uber.play[2][0] = 0.0f;  state.uber.play[2][1] = 1.0f;  state.uber.play[2][2] = 0.12f; state.uber.play[2][3] = 1.0f;
-    /* Halftone Dots: play[3] = (dot_scale, max_radius, dot_style, dot_color_mode 0=Custom 1=CMYK) */
-    state.uber.play[3][0] = 1.0f;  state.uber.play[3][1] = 0.72f; state.uber.play[3][2] = 0.0f; state.uber.play[3][3] = 0.0f;
+    state.uber.play[2][0] = 0.0f;  state.uber.play[2][1] = 1.20f; state.uber.play[2][2] = 0.10f; state.uber.play[2][3] = 1.0f;
+    /* Halftone Dots: play[3] = (dot_scale, max_radius, dot_style, dot_color_mode) */
+    state.uber.play[3][0] = 1.0f;  state.uber.play[3][1] = 0.68f; state.uber.play[3][2] = 0.0f; state.uber.play[3][3] = 0.0f;
     /* Comic Dot Ink Color RGBA: play[4] = (r, g, b, color_mix) */
-    state.uber.play[4][0] = 0.88f; state.uber.play[4][1] = 0.14f; state.uber.play[4][2] = 0.36f; state.uber.play[4][3] = 1.0f;
-    /* Meadow & Grass: play[5] = (wind_strength, wind_speed, show_grass, dusk_mood) */
-    state.uber.play[5][0] = 0.24f; state.uber.play[5][1] = 1.8f;  state.uber.play[5][2] = 1.0f; state.uber.play[5][3] = 0.58f;
+    state.uber.play[4][0] = 0.20f; state.uber.play[4][1] = 0.28f; state.uber.play[4][2] = 0.56f; state.uber.play[4][3] = 0.85f;
+    /* Meadow Wind & Sky Mood: play[5] = (wind_strength, wind_speed, show_grass, dusk_mood) */
+    state.uber.play[5][0] = 0.32f; state.uber.play[5][1] = 1.75f; state.uber.play[5][2] = 1.0f; state.uber.play[5][3] = 0.22f;
 
     state.samplers[SMP_SLOT_LINEAR_REPEAT] = sg_make_sampler(&(sg_sampler_desc){ .min_filter = SG_FILTER_LINEAR,  .mag_filter = SG_FILTER_LINEAR,  .wrap_u = SG_WRAP_REPEAT,        .wrap_v = SG_WRAP_REPEAT });
     state.samplers[SMP_SLOT_LINEAR_CLAMP]  = sg_make_sampler(&(sg_sampler_desc){ .min_filter = SG_FILTER_LINEAR,  .mag_filter = SG_FILTER_LINEAR,  .wrap_u = SG_WRAP_CLAMP_TO_EDGE, .wrap_v = SG_WRAP_CLAMP_TO_EDGE });
@@ -124,8 +131,8 @@ static void init(void) {
     state.meshes[MESH_PRESET_SPHERE] = mesh_create_uv_sphere(32, 48, 0.85f);
     state.meshes[MESH_PRESET_TORUS]  = mesh_create_torus(48, 24, 0.75f, 0.28f);
     state.meshes[MESH_PRESET_CUBE]   = mesh_create_cube(1.20f);
-    state.ground_mesh = mesh_create_ground_plane(9.0f, -1.0f);
-    state.grass_mesh  = mesh_create_grass_field(6000, 7.5f, -1.0f);
+    state.ground_mesh = mesh_create_ground_plane(24.0f, -1.0f);
+    state.grass_mesh  = mesh_create_grass_field(9000, 9.5f, -1.0f);
     state.active_mesh = MESH_PRESET_NATURE_MIX;
     {
         int loaded_nat = 0;
@@ -208,25 +215,25 @@ static void frame(void) {
         props[prop_count++] = (SceneProp){ .mesh = &state.meshes[MESH_PRESET_TORUS],  .pos = { 1.45f, -0.50f,  0.65f}, .rot_y = -0.45f, .rot_x = 0.55f, .scale = 1.0f };
         props[prop_count++] = (SceneProp){ .mesh = &state.meshes[MESH_PRESET_CUBE],   .pos = { 0.15f, -0.40f, -1.55f}, .rot_y =  0.42f, .scale = 1.0f };
         /* Framing trees */
-        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_COMMON_1],  .pos = {-4.5f, -1.03f, -3.2f}, .rot_y =  0.4f, .scale = 1.05f };
-        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_COMMON_3],  .pos = { 4.4f, -1.03f, -2.5f}, .rot_y = -1.1f, .scale = 1.10f };
-        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_PINE_1],    .pos = {-1.9f, -1.03f, -5.2f}, .rot_y =  0.8f, .scale = 1.15f };
-        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_PINE_3],    .pos = { 2.3f, -1.03f, -5.0f}, .rot_y = -0.5f, .scale = 1.05f };
-        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_TWISTED_1], .pos = {-5.3f, -1.03f,  1.2f}, .rot_y =  1.7f, .scale = 0.95f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_COMMON_1],  .pos = {-4.5f, -1.03f, -3.2f}, .rot_y =  0.4f, .scale = 1.05f, .wind_weight = 1.00f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_COMMON_3],  .pos = { 4.4f, -1.03f, -2.5f}, .rot_y = -1.1f, .scale = 1.10f, .wind_weight = 1.00f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_PINE_1],    .pos = {-1.9f, -1.03f, -5.2f}, .rot_y =  0.8f, .scale = 1.15f, .wind_weight = 1.00f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_PINE_3],    .pos = { 2.3f, -1.03f, -5.0f}, .rot_y = -0.5f, .scale = 1.05f, .wind_weight = 1.00f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_TWISTED_1], .pos = {-5.3f, -1.03f,  1.2f}, .rot_y =  1.7f, .scale = 0.95f, .wind_weight = 1.00f };
         /* Flowering bushes & mossy boulders */
-        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_BUSH_FLOWERS],   .pos = {-2.8f, -1.00f, -1.8f}, .rot_y =  0.3f, .scale = 1.05f };
-        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_BUSH_COMMON],    .pos = { 3.2f, -1.00f, -0.9f}, .rot_y = -0.9f, .scale = 1.00f };
-        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_BUSH_FLOWERS],   .pos = { 3.0f, -1.00f,  2.1f}, .rot_y =  2.1f, .scale = 0.90f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_BUSH_FLOWERS],   .pos = {-2.8f, -1.00f, -1.8f}, .rot_y =  0.3f, .scale = 1.05f, .wind_weight = 0.85f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_BUSH_COMMON],    .pos = { 3.2f, -1.00f, -0.9f}, .rot_y = -0.9f, .scale = 1.00f, .wind_weight = 0.85f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_BUSH_FLOWERS],   .pos = { 3.0f, -1.00f,  2.1f}, .rot_y =  2.1f, .scale = 0.90f, .wind_weight = 0.85f };
         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_ROCK_1],         .pos = {-3.2f, -1.04f,  1.4f}, .rot_y =  0.6f, .scale = 1.10f };
         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_ROCK_2],         .pos = { 2.7f, -1.04f, -2.6f}, .rot_y = -1.4f, .scale = 1.00f };
         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_ROCK_3],         .pos = {-0.9f, -1.04f, -3.2f}, .rot_y =  0.9f, .scale = 0.95f };
         /* Wildflowers, ferns, mushrooms & stone stepping path */
-        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FLOWER_3],       .pos = {-2.3f, -1.00f,  1.5f}, .rot_y =  0.5f, .scale = 1.15f };
-        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FLOWER_3],       .pos = { 0.8f, -1.00f,  2.1f}, .rot_y =  1.8f, .scale = 1.10f };
-        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FLOWER_4],       .pos = { 2.2f, -1.00f, -0.1f}, .rot_y = -0.7f, .scale = 1.15f };
-        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FLOWER_4],       .pos = {-2.8f, -1.00f, -0.4f}, .rot_y =  2.4f, .scale = 1.05f };
-        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FERN_1],         .pos = {-3.5f, -1.00f, -1.0f}, .rot_y =  0.2f, .scale = 1.10f };
-        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FERN_1],         .pos = { 3.4f, -1.00f, -1.8f}, .rot_y =  1.6f, .scale = 1.05f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FLOWER_3],       .pos = {-2.3f, -1.00f,  1.5f}, .rot_y =  0.5f, .scale = 1.15f, .wind_weight = 0.85f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FLOWER_3],       .pos = { 0.8f, -1.00f,  2.1f}, .rot_y =  1.8f, .scale = 1.10f, .wind_weight = 0.85f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FLOWER_4],       .pos = { 2.2f, -1.00f, -0.1f}, .rot_y = -0.7f, .scale = 1.15f, .wind_weight = 0.85f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FLOWER_4],       .pos = {-2.8f, -1.00f, -0.4f}, .rot_y =  2.4f, .scale = 1.05f, .wind_weight = 0.85f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FERN_1],         .pos = {-3.5f, -1.00f, -1.0f}, .rot_y =  0.2f, .scale = 1.10f, .wind_weight = 0.85f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FERN_1],         .pos = { 3.4f, -1.00f, -1.8f}, .rot_y =  1.6f, .scale = 1.05f, .wind_weight = 0.85f };
         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_MUSHROOM_COMMON],.pos = {-2.9f, -1.00f,  1.9f}, .rot_y =  0.4f, .scale = 1.15f };
         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_MUSHROOM_SHELF], .pos = { 2.2f, -1.00f, -2.1f}, .rot_y = -0.6f, .scale = 1.10f };
         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_PATH_WIDE],      .pos = { 0.0f, -0.99f,  2.6f}, .rot_y =  0.1f, .scale = 1.10f };
@@ -241,21 +248,21 @@ static void frame(void) {
         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_PATH_WIDE],      .pos = { 0.2f, -0.99f,  2.9f}, .rot_y =  0.2f, .scale = 1.15f };
         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_PATH_SMALL_1],   .pos = {-0.1f, -0.99f,  1.7f}, .rot_y = -0.3f, .scale = 1.10f };
         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_PATH_SMALL_2],   .pos = { 0.3f, -0.99f,  0.6f}, .rot_y =  0.5f, .scale = 1.05f };
-        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_COMMON_1],  .pos = {-3.8f, -1.03f, -2.4f}, .rot_y =  0.3f, .scale = 1.10f };
-        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_COMMON_5],  .pos = { 3.6f, -1.03f, -2.2f}, .rot_y = -0.8f, .scale = 1.15f };
-        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_TWISTED_1], .pos = {-4.3f, -1.03f,  1.3f}, .rot_y =  1.2f, .scale = 1.05f };
-        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_TWISTED_2], .pos = { 4.2f, -1.03f,  1.5f}, .rot_y = -1.6f, .scale = 1.00f };
-        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_PINE_1],    .pos = {-1.4f, -1.03f, -4.6f}, .rot_y =  0.9f, .scale = 1.20f };
-        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_PINE_3],    .pos = { 1.9f, -1.03f, -4.4f}, .rot_y = -0.4f, .scale = 1.15f };
-        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_BUSH_FLOWERS],   .pos = {-2.2f, -1.00f, -1.6f}, .rot_y =  0.6f, .scale = 1.15f };
-        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_BUSH_FLOWERS],   .pos = { 2.3f, -1.00f, -1.2f}, .rot_y = -1.1f, .scale = 1.10f };
-        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_BUSH_COMMON],    .pos = {-2.6f, -1.00f,  1.8f}, .rot_y =  2.0f, .scale = 1.00f };
-        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_BUSH_COMMON],    .pos = { 2.5f, -1.00f,  2.0f}, .rot_y =  0.4f, .scale = 0.95f };
-        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FLOWER_3],       .pos = {-1.5f, -1.00f,  1.3f}, .rot_y =  0.2f, .scale = 1.25f };
-        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FLOWER_4],       .pos = { 1.4f, -1.00f,  1.1f}, .rot_y =  1.4f, .scale = 1.25f };
-        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FLOWER_3],       .pos = { 0.1f, -1.00f, -2.3f}, .rot_y =  2.5f, .scale = 1.20f };
-        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FERN_1],         .pos = {-1.8f, -1.00f, -0.4f}, .rot_y = -0.5f, .scale = 1.20f };
-        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FERN_1],         .pos = { 1.8f, -1.00f, -0.2f}, .rot_y =  1.3f, .scale = 1.15f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_COMMON_1],  .pos = {-3.8f, -1.03f, -2.4f}, .rot_y =  0.3f, .scale = 1.10f, .wind_weight = 1.00f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_COMMON_5],  .pos = { 3.6f, -1.03f, -2.2f}, .rot_y = -0.8f, .scale = 1.15f, .wind_weight = 1.00f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_TWISTED_1], .pos = {-4.3f, -1.03f,  1.3f}, .rot_y =  1.2f, .scale = 1.05f, .wind_weight = 1.00f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_TWISTED_2], .pos = { 4.2f, -1.03f,  1.5f}, .rot_y = -1.6f, .scale = 1.00f, .wind_weight = 1.00f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_PINE_1],    .pos = {-1.4f, -1.03f, -4.6f}, .rot_y =  0.9f, .scale = 1.20f, .wind_weight = 1.00f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_PINE_3],    .pos = { 1.9f, -1.03f, -4.4f}, .rot_y = -0.4f, .scale = 1.15f, .wind_weight = 1.00f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_BUSH_FLOWERS],   .pos = {-2.2f, -1.00f, -1.6f}, .rot_y =  0.6f, .scale = 1.15f, .wind_weight = 0.85f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_BUSH_FLOWERS],   .pos = { 2.3f, -1.00f, -1.2f}, .rot_y = -1.1f, .scale = 1.10f, .wind_weight = 0.85f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_BUSH_COMMON],    .pos = {-2.6f, -1.00f,  1.8f}, .rot_y =  2.0f, .scale = 1.00f, .wind_weight = 0.85f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_BUSH_COMMON],    .pos = { 2.5f, -1.00f,  2.0f}, .rot_y =  0.4f, .scale = 0.95f, .wind_weight = 0.85f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FLOWER_3],       .pos = {-1.5f, -1.00f,  1.3f}, .rot_y =  0.2f, .scale = 1.25f, .wind_weight = 0.85f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FLOWER_4],       .pos = { 1.4f, -1.00f,  1.1f}, .rot_y =  1.4f, .scale = 1.25f, .wind_weight = 0.85f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FLOWER_3],       .pos = { 0.1f, -1.00f, -2.3f}, .rot_y =  2.5f, .scale = 1.20f, .wind_weight = 0.85f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FERN_1],         .pos = {-1.8f, -1.00f, -0.4f}, .rot_y = -0.5f, .scale = 1.20f, .wind_weight = 0.85f };
+        gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FERN_1],         .pos = { 1.8f, -1.00f, -0.2f}, .rot_y =  1.3f, .scale = 1.15f, .wind_weight = 0.85f };
         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_PEBBLE_1],       .pos = { 0.9f, -1.00f,  1.9f}, .rot_y =  0.8f, .scale = 1.20f };
     } else if (state.active_mesh == MESH_PRESET_MEADOW) {
         active_grass = &state.grass_mesh;

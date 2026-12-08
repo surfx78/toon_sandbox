@@ -124,6 +124,13 @@ static sg_pipeline build_toon_ds_pip(sg_shader shd) {
     });
 }
 
+static void set_obj_wind_mat(UberUniforms* u, float sway, float flutter, float mat_kind) {
+    u->play[6][0] = sway;
+    u->play[6][1] = flutter;
+    u->play[6][2] = mat_kind;
+    u->play[6][3] = -1.0f; /* meadow ground plane Y */
+}
+
 static void build_gltf_uber(const UberUniforms* base, const GltfProp* p, UberUniforms* out) {
     *out = *base;
     mat4 m;
@@ -133,6 +140,7 @@ static void build_gltf_uber(const UberUniforms* base, const GltfProp* p, UberUni
     if (p->rot_x != 0.0f) glm_rotate_x(m, p->rot_x, m);
     if (p->scale > 0.001f && p->scale != 1.0f) glm_scale_uni(m, p->scale);
     memcpy(out->model, m, sizeof(mat4));
+    set_obj_wind_mat(out, 0.0f, 0.0f, 0.0f);
 }
 // [[ANCHOR:EXTRA_PIP_BUILDERS]]
 
@@ -208,11 +216,14 @@ void passes_execute(SandboxRenderPasses* rp, const UberUniforms* uber,
                     const GltfProp* gltf_props, int gltf_count,
                     const SandboxMesh* ground, const SandboxMesh* grass,
                     const SandboxAssets* assets, const sg_sampler samplers[SMP_SLOT_COUNT]) {
-    sg_range u_range = { .ptr = uber, .size = sizeof(*uber) };
+    UberUniforms ground_uber = *uber;
+    set_obj_wind_mat(&ground_uber, 0.0f, 0.0f, -1.0f);
+    sg_range ground_range = { .ptr = &ground_uber, .size = sizeof(ground_uber) };
+    sg_range u_range      = { .ptr = uber, .size = sizeof(*uber) };
     UberUniforms obj_uber;
-    sg_range obj_range = { .ptr = &obj_uber, .size = sizeof(obj_uber) };
+    sg_range obj_range    = { .ptr = &obj_uber, .size = sizeof(obj_uber) };
 
-    /* PASS 2: Offscreen Directional Shadow Pass (with alpha-cutout leaves) -> Slot 4 */
+    /* PASS 2: Offscreen Directional Shadow Pass (wind-synced alpha-cutout leaves) -> Slot 4 */
     if (rp->shadow_prog.pipeline.id != SG_INVALID_ID) {
         sg_begin_pass(&(sg_pass){ .action = rp->shadow_action, .attachments = rp->shadow_att, .label = "shadow_pass" });
         sg_apply_pipeline(rp->shadow_prog.pipeline);
@@ -221,26 +232,30 @@ void passes_execute(SandboxRenderPasses* rp, const UberUniforms* uber,
         sbind.samplers[SMP_SLOT_LINEAR_REPEAT] = samplers[SMP_SLOT_LINEAR_REPEAT];
         for (int i = 0; i < prop_count; ++i) {
             build_prop_uber(uber, &props[i], &obj_uber);
+            set_obj_wind_mat(&obj_uber, 0.0f, 0.0f, 0.0f);
             sg_apply_uniforms(UB_SLOT_UBER, &obj_range);
             draw_mesh(props[i].mesh, &sbind);
         }
         for (int i = 0; i < gltf_count; ++i) {
             if (!gltf_props[i].model || !gltf_props[i].model->valid) continue;
             build_gltf_uber(uber, &gltf_props[i], &obj_uber);
-            sg_apply_uniforms(UB_SLOT_UBER, &obj_range);
             for (int s = 0; s < gltf_props[i].model->submesh_count; ++s) {
                 const GltfSubmesh* sm = &gltf_props[i].model->submeshes[s];
+                float ww = gltf_props[i].wind_weight;
+                bool is_leaf = sm->is_foliage;
+                set_obj_wind_mat(&obj_uber, 0.0f, is_leaf ? ww : 0.0f, is_leaf ? 1.0f : 0.0f);
+                sg_apply_uniforms(UB_SLOT_UBER, &obj_range);
                 sbind.views[TEX_SLOT_ALBEDO] = sm->albedo_view;
                 draw_mesh(&sm->mesh, &sbind);
             }
         }
         sbind.views[TEX_SLOT_ALBEDO] = assets->albedo_view;
-        sg_apply_uniforms(UB_SLOT_UBER, &u_range);
+        sg_apply_uniforms(UB_SLOT_UBER, &ground_range);
         draw_mesh(ground, &sbind);
         sg_end_pass();
     }
 
-    /* PASS 3: Offscreen Aux G-Buffer (View Normals + Linear Depth -> Slot 5) */
+    /* PASS 3: Offscreen Aux G-Buffer (Wind-Synced View Normals + Linear Depth -> Slot 5) */
     if (rp->aux_prog.pipeline.id != SG_INVALID_ID) {
         sg_pass_action aux_act = {
             .colors[0] = { .load_action = SG_LOADACTION_CLEAR, .clear_value = {0.5f, 0.5f, 1.0f, 100.0f} },
@@ -251,32 +266,30 @@ void passes_execute(SandboxRenderPasses* rp, const UberUniforms* uber,
         sg_bindings abind = {0};
         for (int i = 0; i < prop_count; ++i) {
             build_prop_uber(uber, &props[i], &obj_uber);
+            set_obj_wind_mat(&obj_uber, 0.0f, 0.0f, 0.0f);
             sg_apply_uniforms(UB_SLOT_UBER, &obj_range);
             draw_mesh(props[i].mesh, &abind);
         }
         for (int i = 0; i < gltf_count; ++i) {
             if (!gltf_props[i].model || !gltf_props[i].model->valid) continue;
             build_gltf_uber(uber, &gltf_props[i], &obj_uber);
-            sg_apply_uniforms(UB_SLOT_UBER, &obj_range);
             for (int s = 0; s < gltf_props[i].model->submesh_count; ++s) {
                 const GltfSubmesh* sm = &gltf_props[i].model->submeshes[s];
                 if (sm->alpha_mask) continue;
+                float ww = gltf_props[i].wind_weight;
+                set_obj_wind_mat(&obj_uber, 0.0f, 0.0f, 0.0f);
+                sg_apply_uniforms(UB_SLOT_UBER, &obj_range);
                 draw_mesh(&sm->mesh, &abind);
             }
         }
-        sg_apply_uniforms(UB_SLOT_UBER, &u_range);
+        sg_apply_uniforms(UB_SLOT_UBER, &ground_range);
         draw_mesh(ground, &abind);
         sg_end_pass();
     }
 
-    /* PASS 4: Main Toon Pass (Sky + Meadow + Primitives + Nature MegaKit + Grass + Outlines + Fireflies) */
-    float dusk = uber->play[5][3];
-    if (dusk < 0.0f) dusk = 0.0f; if (dusk > 1.0f) dusk = 1.0f;
-    float sky_r = 0.46f * (1.0f - dusk) + 0.06f * dusk;
-    float sky_g = 0.72f * (1.0f - dusk) + 0.09f * dusk;
-    float sky_b = 0.95f * (1.0f - dusk) + 0.19f * dusk;
+    /* PASS 4: Main Toon Pass (Alpha=0 clear so Post-Process paints procedural anime sky cleanly) */
     sg_pass_action main_act = {
-        .colors[0] = { .load_action = SG_LOADACTION_CLEAR, .clear_value = { sky_r, sky_g, sky_b, 1.0f } },
+        .colors[0] = { .load_action = SG_LOADACTION_CLEAR, .clear_value = { 0.0f, 0.0f, 0.0f, 0.0f } },
         .depth = { .load_action = SG_LOADACTION_CLEAR, .clear_value = 1.0f }
     };
     sg_begin_pass(&(sg_pass){ .action = main_act, .attachments = rp->scene_att, .label = "main_toon_pass" });
@@ -290,37 +303,44 @@ void passes_execute(SandboxRenderPasses* rp, const UberUniforms* uber,
         bind.views[TEX_SLOT_SHADOW_MAP]    = rp->shadow_depth_tex_view;
         for (int s = 0; s < SMP_SLOT_COUNT; ++s) bind.samplers[s] = samplers[s];
 
-        /* Opaque primitives, ground, and solid MegaKit submeshes */
+        /* Ground meadow + solid primitives + solid trunks/rocks */
         sg_apply_pipeline(rp->toon_prog.pipeline);
-        sg_apply_uniforms(UB_SLOT_UBER, &u_range);
+        sg_apply_uniforms(UB_SLOT_UBER, &ground_range);
         draw_mesh(ground, &bind);
         for (int i = 0; i < prop_count; ++i) {
             build_prop_uber(uber, &props[i], &obj_uber);
+            set_obj_wind_mat(&obj_uber, 0.0f, 0.0f, 0.0f);
             sg_apply_uniforms(UB_SLOT_UBER, &obj_range);
             draw_mesh(props[i].mesh, &bind);
         }
         for (int i = 0; i < gltf_count; ++i) {
             if (!gltf_props[i].model || !gltf_props[i].model->valid) continue;
             build_gltf_uber(uber, &gltf_props[i], &obj_uber);
-            sg_apply_uniforms(UB_SLOT_UBER, &obj_range);
+            float ww = gltf_props[i].wind_weight;
             for (int s = 0; s < gltf_props[i].model->submesh_count; ++s) {
                 const GltfSubmesh* sm = &gltf_props[i].model->submeshes[s];
                 if (sm->double_sided) continue;
+                bool is_fol = sm->is_foliage;
+                set_obj_wind_mat(&obj_uber, 0.0f, is_fol ? ww : 0.0f, is_fol ? 1.0f : 0.0f);
+                sg_apply_uniforms(UB_SLOT_UBER, &obj_range);
                 bind.views[TEX_SLOT_ALBEDO] = sm->albedo_view;
                 draw_mesh(&sm->mesh, &bind);
             }
         }
 
-        /* Double-sided / alpha-masked foliage cards (leaves, bushes, flowers, ferns, mushrooms) */
+        /* Double-sided foliage canopies, bushes, wildflowers, ferns & mushrooms */
         if (gltf_count > 0 && rp->toon_ds_pip.id != SG_INVALID_ID) {
             sg_apply_pipeline(rp->toon_ds_pip);
             for (int i = 0; i < gltf_count; ++i) {
                 if (!gltf_props[i].model || !gltf_props[i].model->valid) continue;
                 build_gltf_uber(uber, &gltf_props[i], &obj_uber);
-                sg_apply_uniforms(UB_SLOT_UBER, &obj_range);
                 for (int s = 0; s < gltf_props[i].model->submesh_count; ++s) {
                     const GltfSubmesh* sm = &gltf_props[i].model->submeshes[s];
                     if (!sm->double_sided) continue;
+                    float ww = gltf_props[i].wind_weight;
+                    bool is_foliage = sm->is_foliage;
+                    set_obj_wind_mat(&obj_uber, 0.0f, is_foliage ? ww : 0.0f, is_foliage ? 1.0f : 0.0f);
+                    sg_apply_uniforms(UB_SLOT_UBER, &obj_range);
                     bind.views[TEX_SLOT_ALBEDO] = sm->albedo_view;
                     draw_mesh(&sm->mesh, &bind);
                 }
@@ -342,19 +362,22 @@ void passes_execute(SandboxRenderPasses* rp, const UberUniforms* uber,
         draw_mesh(grass, &gbind);
     }
 
-    /* Inverted-Hull Outlines on Primitives & Solid Tree Trunks/Rocks */
+    /* Inverted-Hull Outlines on Primitives & Swaying Tree Trunks/Rocks */
     int omode = (int)(uber->outline_params[2] + 0.5f);
     if ((omode == OUTLINE_MODE_INVERTED_HULL || omode == OUTLINE_MODE_BOTH) && rp->hull_prog.pipeline.id != SG_INVALID_ID) {
         sg_apply_pipeline(rp->hull_prog.pipeline);
         sg_bindings hbind = {0};
         for (int i = 0; i < prop_count; ++i) {
             build_prop_uber(uber, &props[i], &obj_uber);
+            set_obj_wind_mat(&obj_uber, 0.0f, 0.0f, 0.0f);
             sg_apply_uniforms(UB_SLOT_UBER, &obj_range);
             draw_mesh(props[i].mesh, &hbind);
         }
         for (int i = 0; i < gltf_count; ++i) {
             if (!gltf_props[i].model || !gltf_props[i].model->valid) continue;
             build_gltf_uber(uber, &gltf_props[i], &obj_uber);
+            float ww = gltf_props[i].wind_weight;
+            set_obj_wind_mat(&obj_uber, 0.0f, 0.0f, 0.0f);
             sg_apply_uniforms(UB_SLOT_UBER, &obj_range);
             for (int s = 0; s < gltf_props[i].model->submesh_count; ++s) {
                 const GltfSubmesh* sm = &gltf_props[i].model->submeshes[s];
@@ -364,15 +387,15 @@ void passes_execute(SandboxRenderPasses* rp, const UberUniforms* uber,
         }
     }
 
-    /* Roaming 3D Fireflies */
+    /* Roaming 3D Fireflies (additive RGB, preserves sky alpha) */
     if (rp->external_vfx && uber->play[0][2] > 0.5f) {
         vfx_draw_3d(rp->external_vfx, uber, assets, samplers);
     }
     // [[ANCHOR:VFX_3D_DRAW_HOOK]]
     sg_end_pass();
 
-    /* PASS 5: Post-Process (Screen-Space Outlines + VFX Composite + UI -> Swapchain) */
-    sg_pass_action sw_act = { .colors[0] = { .load_action = SG_LOADACTION_CLEAR, .clear_value = { sky_r, sky_g, sky_b, 1.0f } } };
+    /* PASS 5: Post-Process (Procedural Anime Sky + Bloom + Filmic Grading + UI -> Swapchain) */
+    sg_pass_action sw_act = { .colors[0] = { .load_action = SG_LOADACTION_CLEAR, .clear_value = { 0.08f, 0.12f, 0.22f, 1.0f } } };
     sg_swapchain sw = sglue_swapchain();
     if (sw.width <= 0 || sw.height <= 0) { return; }
     sg_begin_pass(&(sg_pass){ .action = sw_act, .swapchain = sw, .label = "post_swapchain_pass" });
