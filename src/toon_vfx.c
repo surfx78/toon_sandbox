@@ -47,6 +47,16 @@ typedef struct {
     float extra_w;      /* Billboard spin OR 3D vertex displacement amplitude */
 } ToonVfxInst;
 
+#define TOON_VFX_MAX_FX_EVENTS 16
+
+typedef struct {
+    bool  active;
+    float delay;
+    float shake_trauma;
+    float impact_dur;
+    float world_pos[3];
+} VfxFxEvent;
+
 static struct {
     bool initialized;
     HotShaderProgram prog;
@@ -58,6 +68,15 @@ static struct {
     SandboxMesh sphere_mesh;
     ToonVfxInst pool[TOON_VFX_MAX_INSTANCES];
     ToonVfxParams params;
+    VfxFxEvent fx_events[TOON_VFX_MAX_FX_EVENTS];
+    float shake_trauma;
+    float shake_clock;
+    float impact_age;
+    float impact_dur;
+    float impact_pos[3];
+    bool  click_down_valid;
+    float click_down_x;
+    float click_down_y;
     uint32_t rng;
 } g_vfx = { .rng = 0x9E3779B9u };
 
@@ -97,6 +116,11 @@ void toon_vfx_reset_params(void) {
     g_vfx.params.air_height        = 1.15f;
     set_rgb(g_vfx.params.color_core,  1.00f, 0.94f, 0.42f);
     set_rgb(g_vfx.params.color_flame, 0.98f, 0.30f, 0.08f);
+    g_vfx.params.click_to_spawn  = 1;
+    g_vfx.params.active_vfx      = TOON_VFX_GROUND_EXPLOSION_LARGE;
+    g_vfx.params.shake_strength  = 1.0f;
+    g_vfx.params.impact_strength = 1.0f;
+    g_vfx.params.impact_style    = 0;
 }
 
 ToonVfxParams* toon_vfx_get_params(void) {
@@ -325,6 +349,9 @@ void toon_vfx_poll_hotreload(bool force) {
 
 void toon_vfx_clear(void) {
     memset(g_vfx.pool, 0, sizeof(g_vfx.pool));
+    memset(g_vfx.fx_events, 0, sizeof(g_vfx.fx_events));
+    g_vfx.shake_trauma = 0.0f;
+    g_vfx.impact_dur   = 0.0f;
 }
 
 int toon_vfx_active_count(void) {
@@ -333,6 +360,36 @@ int toon_vfx_active_count(void) {
         if (g_vfx.pool[i].active) n++;
     }
     return n;
+}
+
+static void schedule_fx_pulse(float delay, float trauma, float impact_dur, float x, float y, float z) {
+    if (delay <= 0.001f) {
+        g_vfx.shake_trauma = fminf(1.0f, g_vfx.shake_trauma + trauma);
+        if (impact_dur > 0.001f && g_vfx.params.impact_strength > 0.01f) {
+            g_vfx.impact_age    = 0.0f;
+            g_vfx.impact_dur    = impact_dur;
+            g_vfx.impact_pos[0] = x;
+            g_vfx.impact_pos[1] = y;
+            g_vfx.impact_pos[2] = z;
+        }
+        return;
+    }
+    for (int i = 0; i < TOON_VFX_MAX_FX_EVENTS; ++i) {
+        if (!g_vfx.fx_events[i].active) {
+            g_vfx.fx_events[i].active       = true;
+            g_vfx.fx_events[i].delay        = delay;
+            g_vfx.fx_events[i].shake_trauma = trauma;
+            g_vfx.fx_events[i].impact_dur   = impact_dur;
+            g_vfx.fx_events[i].world_pos[0] = x;
+            g_vfx.fx_events[i].world_pos[1] = y;
+            g_vfx.fx_events[i].world_pos[2] = z;
+            return;
+        }
+    }
+}
+
+void toon_vfx_trigger_impact_test(float x, float y, float z) {
+    schedule_fx_pulse(0.0f, 0.85f, 0.095f, x, y, z);
 }
 
 static void spawn_ballistic_sparks(float x, float y, float z, float scale, int count, float delay, float spd_lo, float spd_hi, bool spherical) {
@@ -548,6 +605,7 @@ static void spawn_ground_explosion_small(float x, float y, float z, float scale)
         pl->intensity  = 1.0f;
     }
 
+    schedule_fx_pulse(t_boom, 0.52f, 0.045f, x, y + 0.35f * scale, z);
     spawn_ballistic_sparks(x, y, z, scale, 12, t_boom, 1.8f, 4.2f, false);
     spawn_debris_chunks(x, y, z, scale, 6, t_boom, 1.4f, 3.4f, false);
 }
@@ -747,6 +805,8 @@ static void spawn_ground_explosion_large(float x, float y, float z, float scale)
         dc->intensity  = 1.05f;
     }
 
+    if (t_boom > 0.05f) schedule_fx_pulse(0.0f, 0.16f, 0.0f, x, y + 0.55f * scale, z);
+    schedule_fx_pulse(t_boom, 1.00f, 0.095f, x, y + 0.65f * scale, z);
     spawn_ballistic_sparks(x, y, z, scale, 22, t_boom, 2.8f, 6.2f, false);
     spawn_debris_chunks(x, y, z, scale, 14, t_boom, 2.2f, 5.2f, false);
 }
@@ -878,6 +938,7 @@ static void spawn_air_explosion_small(float x, float y, float z, float scale) {
     }
 
     /* Stage 4: 360-deg Radiating Mid-Air Sparks */
+    schedule_fx_pulse(t_boom, 0.48f, 0.045f, x, y, z);
     spawn_ballistic_sparks(x, y, z, scale, 14, t_boom, 2.2f, 4.6f, true);
 }
 
@@ -1040,6 +1101,8 @@ static void spawn_air_explosion_large(float x, float y, float z, float scale) {
     }
 
     /* Stage 4: 360-deg Spark Storm & Tumbling Shrapnel */
+    if (t_boom > 0.05f) schedule_fx_pulse(0.0f, 0.16f, 0.0f, x, y, z);
+    schedule_fx_pulse(t_boom, 0.98f, 0.095f, x, y, z);
     spawn_ballistic_sparks(x, y, z, scale, 26, t_boom, 3.0f, 6.8f, true);
     spawn_debris_chunks(x, y, z, scale, 10, t_boom, 2.4f, 5.4f, true);
 }
@@ -1090,6 +1153,7 @@ void toon_vfx_trigger(ToonVfxId id, float x, float y, float z, float scale) {
         break;
     }
     case TOON_VFX_MUZZLE_FLASH: {
+        schedule_fx_pulse(0.0f, 0.22f, 0.0f, x, y, z);
         ToonVfxInst* m = alloc_inst();
         m->shader_kind = 3;
         m->geo         = VFX_GEO_MUZZLE;
@@ -1134,6 +1198,7 @@ void toon_vfx_trigger(ToonVfxId id, float x, float y, float z, float scale) {
         break;
     }
     case TOON_VFX_GROUND_SHOCKWAVE: {
+        schedule_fx_pulse(0.0f, 0.42f, 0.032f, x, y + 0.1f, z);
         for (int r = 0; r < 2; ++r) {
             ToonVfxInst* g = alloc_inst();
             g->shader_kind = 4;
@@ -1151,6 +1216,7 @@ void toon_vfx_trigger(ToonVfxId id, float x, float y, float z, float scale) {
         break;
     }
     case TOON_VFX_AIR_SHOCKWAVE: {
+        schedule_fx_pulse(0.0f, 0.40f, 0.032f, x, y, z);
         ToonVfxInst* d = alloc_inst();
         d->shader_kind = 5;
         d->geo         = VFX_GEO_SPHERE;
@@ -1232,11 +1298,33 @@ void toon_vfx_trigger(ToonVfxId id, float x, float y, float z, float scale) {
 void toon_vfx_update(float dt) {
     if (!g_vfx.initialized) return;
     if (dt <= 0.0f) return;
+    float raw_dt = (dt > 0.1f) ? 0.1f : dt;
+    g_vfx.shake_clock += raw_dt;
+    if (g_vfx.shake_trauma > 0.0f) {
+        g_vfx.shake_trauma = fmaxf(0.0f, g_vfx.shake_trauma - raw_dt * 1.95f);
+    }
+    if (g_vfx.impact_dur > 0.0f) {
+        g_vfx.impact_age += raw_dt;
+        if (g_vfx.impact_age >= g_vfx.impact_dur) {
+            g_vfx.impact_dur = 0.0f;
+            g_vfx.impact_age = 0.0f;
+        }
+    }
     float spd = g_vfx.params.speed;
     if (spd < 0.05f) spd = 0.05f;
     if (spd > 3.0f)  spd = 3.0f;
     dt *= spd;
     if (dt > 0.1f) dt = 0.1f;
+
+    for (int i = 0; i < TOON_VFX_MAX_FX_EVENTS; ++i) {
+        VfxFxEvent* ev = &g_vfx.fx_events[i];
+        if (!ev->active) continue;
+        ev->delay -= dt;
+        if (ev->delay <= 0.0f) {
+            ev->active = false;
+            schedule_fx_pulse(0.0f, ev->shake_trauma, ev->impact_dur, ev->world_pos[0], ev->world_pos[1], ev->world_pos[2]);
+        }
+    }
 
     for (int i = 0; i < TOON_VFX_MAX_INSTANCES; ++i) {
         ToonVfxInst* p = &g_vfx.pool[i];
@@ -1380,4 +1468,163 @@ void toon_vfx_destroy(void) {
     mesh_destroy(&g_vfx.muzzle_mesh);
     mesh_destroy(&g_vfx.sphere_mesh);
     g_vfx.initialized = false;
+}
+
+static bool is_ground_vfx_id(int id) {
+    return id == TOON_VFX_GROUND_EXPLOSION_SMALL
+        || id == TOON_VFX_GROUND_EXPLOSION_LARGE
+        || id == TOON_VFX_GROUND_SHOCKWAVE;
+}
+
+void toon_vfx_handle_mouse_event(const sapp_event* ev, const UberUniforms* uber, bool ui_wants_mouse) {
+    if (!g_vfx.initialized || !ev || !uber) return;
+    if (ui_wants_mouse) {
+        g_vfx.click_down_valid = false;
+        return;
+    }
+    if (ev->type == SAPP_EVENTTYPE_MOUSE_DOWN && ev->mouse_button == SAPP_MOUSEBUTTON_LEFT) {
+        g_vfx.click_down_valid = true;
+        g_vfx.click_down_x     = ev->mouse_x;
+        g_vfx.click_down_y     = ev->mouse_y;
+        return;
+    }
+    if (ev->type == SAPP_EVENTTYPE_MOUSE_UP && ev->mouse_button == SAPP_MOUSEBUTTON_LEFT) {
+        if (!g_vfx.click_down_valid) return;
+        g_vfx.click_down_valid = false;
+
+        const ToonVfxParams* vp = &g_vfx.params;
+        bool shift_held = (ev->modifiers & SAPP_MODIFIER_SHIFT) != 0;
+        if (!vp->click_to_spawn && !shift_held) return;
+
+        float dx = ev->mouse_x - g_vfx.click_down_x;
+        float dy = ev->mouse_y - g_vfx.click_down_y;
+        if ((dx * dx + dy * dy) > 36.0f) return;
+
+        float w = sapp_widthf();
+        float h = sapp_heightf();
+        if (w < 1.0f || h < 1.0f) return;
+
+        float ndc_x = (ev->mouse_x / w) * 2.0f - 1.0f;
+        float ndc_y = 1.0f - (ev->mouse_y / h) * 2.0f;
+
+        mat4 inv_vp;
+        memcpy(inv_vp, uber->inv_view_proj, sizeof(mat4));
+        vec4 p_near = { ndc_x, ndc_y, -1.0f, 1.0f };
+        vec4 p_far  = { ndc_x, ndc_y,  1.0f, 1.0f };
+        glm_mat4_mulv(inv_vp, p_near, p_near);
+        glm_mat4_mulv(inv_vp, p_far,  p_far);
+        if (fabsf(p_near[3]) < 1e-6f || fabsf(p_far[3]) < 1e-6f) return;
+
+        vec3 ro = { p_near[0] / p_near[3], p_near[1] / p_near[3], p_near[2] / p_near[3] };
+        vec3 rf = { p_far[0]  / p_far[3],  p_far[1]  / p_far[3],  p_far[2]  / p_far[3]  };
+        vec3 rd;
+        glm_vec3_sub(rf, ro, rd);
+        glm_vec3_normalize(rd);
+
+        const float ground_y = -0.98f;
+        bool  hit_ground = false;
+        float t_hit      = 0.0f;
+        if (rd[1] < -0.015f) {
+            t_hit = (ground_y - ro[1]) / rd[1];
+            if (t_hit > 0.25f && t_hit < 35.0f) hit_ground = true;
+        }
+
+        int id = vp->active_vfx;
+        if (id <= TOON_VFX_NONE || id >= TOON_VFX_COUNT) id = TOON_VFX_GROUND_EXPLOSION_LARGE;
+
+        float sx = 0.0f, sy = ground_y, sz = 0.0f;
+        if (is_ground_vfx_id(id)) {
+            if (!hit_ground) return;
+            if (t_hit > 18.0f) t_hit = 18.0f;
+            sx = ro[0] + rd[0] * t_hit;
+            sy = (id == TOON_VFX_GROUND_SHOCKWAVE) ? -0.95f : ground_y;
+            sz = ro[2] + rd[2] * t_hit;
+            float rad = hypotf(sx, sz);
+            if (rad > 14.0f) { sx *= (14.0f / rad); sz *= (14.0f / rad); }
+        } else {
+            if (hit_ground && t_hit < 13.5f) {
+                sx = ro[0] + rd[0] * t_hit;
+                sz = ro[2] + rd[2] * t_hit;
+                sy = (id == TOON_VFX_AIR_EXPLOSION_SMALL || id == TOON_VFX_AIR_EXPLOSION_LARGE || id == TOON_VFX_AIR_SHOCKWAVE)
+                     ? vp->air_height : 0.25f;
+            } else {
+                float sky_dist = 8.2f;
+                sx = ro[0] + rd[0] * sky_dist;
+                sy = fmaxf(ro[1] + rd[1] * sky_dist, -0.15f);
+                sz = ro[2] + rd[2] * sky_dist;
+            }
+        }
+
+        toon_vfx_trigger((ToonVfxId)id, sx, sy, sz, vp->scale);
+    }
+}
+
+void toon_vfx_apply_camera_shake(UberUniforms* uber) {
+    if (!g_vfx.initialized || !uber) return;
+    float tr  = g_vfx.shake_trauma;
+    float str = g_vfx.params.shake_strength;
+    if (tr <= 0.001f || str <= 0.001f) return;
+
+    float shake = tr * tr * str;
+    float t     = g_vfx.shake_clock;
+
+    float ox   = (sinf(t * 59.0f) * 0.65f + cosf(t * 97.0f + 1.3f) * 0.35f) * 0.26f * shake;
+    float oy   = (cosf(t * 67.0f + 0.7f) * 0.65f + sinf(t * 113.0f) * 0.35f) * 0.22f * shake;
+    float roll = (sinf(t * 47.0f + 2.1f) * 0.60f + cosf(t * 83.0f) * 0.40f) * 0.055f * shake;
+
+    mat4 view, proj, shake_m, shaken_view, shaken_vp, shaken_inv_vp;
+    memcpy(view, uber->view, sizeof(mat4));
+    memcpy(proj, uber->proj, sizeof(mat4));
+
+    glm_mat4_identity(shake_m);
+    glm_translate(shake_m, (vec3){ ox, oy, 0.0f });
+    glm_rotate_z(shake_m, roll, shake_m);
+
+    glm_mat4_mul(shake_m, view, shaken_view);
+    glm_mat4_mul(proj, shaken_view, shaken_vp);
+    glm_mat4_inv(shaken_vp, shaken_inv_vp);
+
+    memcpy(uber->view,          shaken_view,   sizeof(mat4));
+    memcpy(uber->view_proj,     shaken_vp,     sizeof(mat4));
+    memcpy(uber->inv_view_proj, shaken_inv_vp, sizeof(mat4));
+}
+
+void toon_vfx_fill_post_uniforms(UberUniforms* uber) {
+    if (!uber) return;
+    uber->play[6][0] = 0.0f;
+    uber->play[6][1] = 0.0f;
+    uber->play[6][2] = 0.5f;
+    uber->play[6][3] = 0.5f;
+
+    if (!g_vfx.initialized || g_vfx.impact_dur <= 0.001f || g_vfx.params.impact_strength <= 0.01f) {
+        return;
+    }
+
+    float phase = g_vfx.impact_age / g_vfx.impact_dur;
+    if (phase < 0.0f) phase = 0.0f;
+    if (phase > 0.995f) phase = 0.995f;
+
+    float env = (phase < 0.80f) ? 1.0f : (1.0f - (phase - 0.80f) / 0.20f);
+    float amt = env * g_vfx.params.impact_strength;
+
+    float su = 0.5f, sv = 0.5f;
+    mat4 vp;
+    memcpy(vp, uber->view_proj, sizeof(mat4));
+    vec4 wp = { g_vfx.impact_pos[0], g_vfx.impact_pos[1], g_vfx.impact_pos[2], 1.0f };
+    vec4 clip;
+    glm_mat4_mulv(vp, wp, clip);
+    if (clip[3] > 0.05f) {
+        su = (clip[0] / clip[3]) * 0.5f + 0.5f;
+        sv = (clip[1] / clip[3]) * 0.5f + 0.5f;
+        if (su < -0.15f) su = -0.15f; if (su > 1.15f) su = 1.15f;
+        if (sv < -0.15f) sv = -0.15f; if (sv > 1.15f) sv = 1.15f;
+    }
+
+    int style = g_vfx.params.impact_style;
+    if (style < 0) style = 0; if (style > 2) style = 2;
+
+    uber->play[6][0] = amt;
+    uber->play[6][1] = (float)style + phase;
+    uber->play[6][2] = su;
+    uber->play[6][3] = sv;
 }

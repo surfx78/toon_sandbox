@@ -219,6 +219,9 @@ void passes_execute(SandboxRenderPasses* rp, const UberUniforms* uber,
                     const GltfProp* gltf_props, int gltf_count,
                     const SandboxMesh* ground, const SandboxMesh* grass,
                     const SandboxAssets* assets, const sg_sampler samplers[SMP_SLOT_COUNT]) {
+    UberUniforms shaken_uber = *uber;
+    toon_vfx_apply_camera_shake(&shaken_uber);
+    uber = &shaken_uber;
     UberUniforms ground_uber = *uber;
     set_obj_wind_mat(&ground_uber, 0.0f, 0.0f, -1.0f);
     sg_range ground_range = { .ptr = &ground_uber, .size = sizeof(ground_uber) };
@@ -404,8 +407,11 @@ void passes_execute(SandboxRenderPasses* rp, const UberUniforms* uber,
     if (sw.width <= 0 || sw.height <= 0) { return; }
     sg_begin_pass(&(sg_pass){ .action = sw_act, .swapchain = sw, .label = "post_swapchain_pass" });
     if (rp->post_prog.pipeline.id != SG_INVALID_ID) {
+        UberUniforms post_uber = *uber;
+        toon_vfx_fill_post_uniforms(&post_uber);
+        sg_range post_range = { .ptr = &post_uber, .size = sizeof(post_uber) };
         sg_apply_pipeline(rp->post_prog.pipeline);
-        sg_apply_uniforms(UB_SLOT_UBER, &u_range);
+        sg_apply_uniforms(UB_SLOT_UBER, &post_range);
         sg_bindings pbind = {0};
         pbind.views[0] = rp->scene_color_tex_view;
         pbind.views[TEX_SLOT_SCENE_AUX] = rp->aux_tex_view;

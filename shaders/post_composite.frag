@@ -97,6 +97,51 @@ vec3 apply_pressure_emerge(vec3 col, vec2 uv) {
     return col;
 }
 
+/* Sakuga Anime Impact-Frame Flash (u_play(6): amount, style + phase, blast_screen_u, blast_screen_v) */
+vec3 apply_impact_frame(vec3 col, vec2 uv) {
+    float amt = clamp(u_play(6).x, 0.0, 1.5);
+    if (amt <= 0.001) return col;
+
+    float impact_val = max(u_play(6).y, 0.0);
+    int   style      = int(floor(impact_val));
+    float phase      = fract(impact_val);
+    vec2  center = u_play(6).zw;
+
+    float aspect = u_viewport.x / max(u_viewport.y, 1.0);
+    vec2  d      = (uv - center) * vec2(aspect, 1.0);
+    float r      = length(d);
+    float ang    = atan(d.y, d.x);
+
+    /* Crisp radial sakuga speed-spikes shooting outward from the exact blast center */
+    float beat_seed = floor(phase * 3.0) * 1.9;
+    float s1        = pow(abs(sin(ang * 13.0 + beat_seed)), 7.0);
+    float s2        = pow(abs(cos(ang * 29.0 - beat_seed * 1.4)), 11.0);
+    float spikes    = clamp(s1 * 0.78 + s2 * 0.65, 0.0, 1.0) * smoothstep(0.06, 0.40, r);
+    float core_glow = smoothstep(0.30, 0.03, r);
+
+    float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    float bw   = smoothstep(0.34, 0.44, luma);
+    vec3  out_c = col;
+
+    if (style == 1) {
+        vec3 inv_c = vec3(1.0) - smoothstep(0.10, 0.88, col);
+        out_c      = mix(inv_c, vec3(1.0, 0.98, 0.92), clamp(spikes * 0.70 + core_glow * 0.90, 0.0, 1.0));
+    } else if (style == 2) {
+        out_c = mix(vec3(0.99, 0.98, 0.95), vec3(0.04, 0.03, 0.07), spikes * 0.85);
+        out_c = mix(out_c, vec3(1.0), core_glow);
+    } else {
+        bool  beat1 = (phase < 0.46);
+        float ink   = beat1 ? (1.0 - bw) : bw;
+        vec3  fg    = beat1 ? vec3(0.04, 0.03, 0.07) : vec3(0.99, 0.98, 0.94);
+        vec3  bg    = beat1 ? vec3(0.99, 0.98, 0.95) : vec3(0.04, 0.03, 0.07);
+        out_c       = mix(bg, fg, ink);
+        out_c       = mix(out_c, beat1 ? vec3(1.0) : vec3(0.03, 0.02, 0.06), spikes * 0.85);
+        out_c       = mix(out_c, vec3(1.0), core_glow * (beat1 ? 0.95 : 0.75));
+    }
+
+    return mix(col, out_c, clamp(amt, 0.0, 1.0));
+}
+
 void main() {
     vec4 scene   = texture(u_scene_color, v_uv);
     vec4 aux_c   = texture(u_scene_aux, v_uv);
@@ -150,6 +195,7 @@ void main() {
         float vig  = 1.0 - dot(vig_p, vig_p) * 0.10;
         col *= clamp(vig, 0.82, 1.0);
         col = apply_pressure_emerge(col, v_uv);
+        col = apply_impact_frame(col, v_uv);
     }
 
     frag_color = vec4(col, 1.0);

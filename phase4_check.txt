@@ -1,0 +1,2901 @@
+=== GIT STATUS ===
+(clean working tree)
+
+============================================================
+FILE: src\main.c
+============================================================
+   1: #include "sokol_app.h"
+   2: #include "sokol_gfx.h"
+   3: #include "sokol_log.h"
+   4: #include "sokol_glue.h"
+   5: #include "sokol_time.h"
+   6: #include "sandbox_types.h"
+   7: #include <string.h>
+   8: #include <stdio.h>
+   9: #include "shader_hotreload.h"
+  10: #include "camera_rig.h"
+  11: #include "mesh_primitives.h"
+  12: #include "asset_loader.h"
+  13: #include "gltf_model.h"
+  14: #include "toon_vfx.h"
+  15: #include "ui_panel.h"
+  16: #include "render_passes.h"
+  17: #include "vfx_compute.h"
+  18: #include "preset_io.h"
+  19: #ifdef _WIN32
+  20: extern void* __stdcall wglGetProcAddress(const char* name);
+  21: typedef int (__stdcall *PFNWGLSWAPINTERVALEXTPROC)(int);
+  22: extern void __stdcall glEnable(unsigned int cap);
+  23: #endif
+  24: typedef enum {
+  25:     NAT_TREE_COMMON_1 = 0,
+  26:     NAT_TREE_COMMON_3,
+  27:     NAT_TREE_COMMON_5,
+  28:     NAT_TREE_PINE_1,
+  29:     NAT_TREE_PINE_3,
+  30:     NAT_TREE_TWISTED_1,
+  31:     NAT_TREE_TWISTED_2,
+  32:     NAT_BUSH_COMMON,
+  33:     NAT_BUSH_FLOWERS,
+  34:     NAT_ROCK_1,
+  35:     NAT_ROCK_2,
+  36:     NAT_ROCK_3,
+  37:     NAT_PATH_WIDE,
+  38:     NAT_PATH_SMALL_1,
+  39:     NAT_PATH_SMALL_2,
+  40:     NAT_FLOWER_3,
+  41:     NAT_FLOWER_4,
+  42:     NAT_FERN_1,
+  43:     NAT_MUSHROOM_COMMON,
+  44:     NAT_MUSHROOM_SHELF,
+  45:     NAT_PEBBLE_1,
+  46:     NAT_ASSET_COUNT
+  47: } NatureAssetId;
+  48: 
+  49: static const char* g_nature_files[NAT_ASSET_COUNT] = {
+  50:     "CommonTree_1.gltf", "CommonTree_3.gltf", "CommonTree_5.gltf",
+  51:     "Pine_1.gltf", "Pine_3.gltf", "TwistedTree_1.gltf", "TwistedTree_2.gltf",
+  52:     "Bush_Common.gltf", "Bush_Common_Flowers.gltf",
+  53:     "Rock_Medium_1.gltf", "Rock_Medium_2.gltf", "Rock_Medium_3.gltf",
+  54:     "RockPath_Round_Wide.gltf", "RockPath_Round_Small_1.gltf", "RockPath_Round_Small_2.gltf",
+  55:     "Flower_3_Group.gltf", "Flower_4_Group.gltf", "Fern_1.gltf",
+  56:     "Mushroom_Common.gltf", "Mushroom_Laetiporus.gltf", "Pebble_Round_1.gltf"
+  57: };
+  58: // [[ANCHOR:MAIN_INCLUDES]]
+  59: 
+  60: static struct {
+  61:     sg_pass_action default_pass_action;
+  62:     uint64_t last_time;
+  63:     UberUniforms uber;
+  64:     sg_sampler samplers[SMP_SLOT_COUNT];
+  65:     float total_time;
+  66:     uint32_t frame_counter;
+  67:     bool paused;
+  68:     double hotreload_accum;
+  69:     CameraLightRig rig;
+  70:     bool ui_wants_mouse;
+  71:     SandboxMesh meshes[MESH_PRESET_COUNT];
+  72:     SandboxMesh ground_mesh;
+  73:     SandboxMesh grass_mesh;
+  74:     GltfModel nature[NAT_ASSET_COUNT];
+  75:     int active_mesh;
+  76:     SandboxAssets assets;
+  77:     SandboxRenderPasses passes;
+  78:     SandboxVfxCompute vfx;
+  79:     // [[ANCHOR:APP_STATE_FIELDS]]
+  80: } state;
+  81: 
+  82: static void init(void) {
+  83:     stm_setup();
+  84:     sg_desc gfx_desc = {
+  85:         .environment = sglue_environment(),
+  86:         .logger.func = hotreload_logger_cb,
+  87:         // [[ANCHOR:SG_DESC_FIELDS]]
+  88:     };
+  89:     sg_setup(&gfx_desc);
+  90: #ifdef _WIN32
+  91:     { PFNWGLSWAPINTERVALEXTPROC fn = (PFNWGLSWAPINTERVALEXTPROC)wglGetProcAddress("wglSwapIntervalEXT"); if (fn) fn(0); }
+  92:     glEnable(0x8642); /* GL_PROGRAM_POINT_SIZE */
+  93: #endif
+  94: 
+  95:     state.default_pass_action = (sg_pass_action){
+  96:         .colors[0] = { .load_action = SG_LOADACTION_CLEAR, .clear_value = { 0.10f, 0.11f, 0.14f, 1.0f } }
+  97:     };
+  98:     state.last_time = stm_now();
+  99:     memset(&state.uber, 0, sizeof(state.uber));
+ 100:     state.uber.time_params[3]    = 1.0f; /* time_scale */
+ 101:     state.uber.light_dir[0]      = 0.5f; state.uber.light_dir[1] = 0.8f; state.uber.light_dir[2] = 0.3f;
+ 102:     state.uber.light_color[0]    = 1.0f; state.uber.light_color[1] = 0.98f; state.uber.light_color[2] = 0.94f; state.uber.light_color[3] = 1.0f;
+ 103:     state.uber.shadow_tint[0]    = 0.25f; state.uber.shadow_tint[1] = 0.28f; state.uber.shadow_tint[2] = 0.45f; state.uber.shadow_tint[3] = 0.002f;
+ 104:     state.uber.shadow_params[0]  = 0.02f; state.uber.shadow_params[1] = 0.85f;
+ 105:     state.uber.toon_params[0]    = 0.15f; state.uber.toon_params[1] = 0.04f; state.uber.toon_params[2] = 3.5f; state.uber.toon_params[3] = 0.65f;
+ 106:     state.uber.outline_params[0] = 0.025f; state.uber.outline_params[1] = 0.5f; state.uber.outline_params[2] = (float)OUTLINE_MODE_INVERTED_HULL; state.uber.outline_params[3] = 0.25f;
+ 107:     state.uber.outline_color[0]  = 0.06f; state.uber.outline_color[1] = 0.04f; state.uber.outline_color[2] = 0.08f; state.uber.outline_color[3] = 1.0f;
+ 108:     /* Curated Golden-Hour Anime Lighting, Shadow & Outline Defaults */
+ 109:     state.uber.light_color[0]    = 1.04f; state.uber.light_color[1]   = 0.96f; state.uber.light_color[2]   = 0.84f; state.uber.light_color[3]   = 1.15f;
+ 110:     state.uber.shadow_tint[0]    = 0.32f; state.uber.shadow_tint[1]   = 0.40f; state.uber.shadow_tint[2]   = 0.60f; state.uber.shadow_tint[3]   = 0.0025f;
+ 111:     state.uber.shadow_params[0]  = 0.04f;
+ 112:     state.uber.toon_params[0]    = 0.08f; state.uber.toon_params[1]   = 0.045f; state.uber.toon_params[2]  = 3.20f; state.uber.toon_params[3]   = 0.52f;
+ 113:     state.uber.outline_params[0] = 0.014f; state.uber.outline_params[1] = 0.35f; state.uber.outline_params[2] = (float)OUTLINE_MODE_INVERTED_HULL;
+ 114:     state.uber.outline_color[0]  = 0.13f; state.uber.outline_color[1] = 0.11f; state.uber.outline_color[2] = 0.20f; state.uber.outline_color[3] = 1.0f;
+ 115:     /* 3D Roaming Fireflies: play[0] = (wander_speed, size_scale, enable_3d, blink_speed) */
+ 116:     state.uber.play[0][0] = 0.35f; state.uber.play[0][1] = 1.15f; state.uber.play[0][2] = 1.0f; state.uber.play[0][3] = 1.10f;
+ 117:     /* Exclusive Shadow Style: play[1] = (0=Flat Cel, 1=Ink Hatches, 2=Halftone Dots; scale, map_mode, cross_depth) */
+ 118:     state.uber.play[1][0] = 0.0f;  state.uber.play[1][1] = 10.0f; state.uber.play[1][2] = 0.0f; state.uber.play[1][3] = 0.55f;
+ 119:     /* Ink Pattern Style: play[2] = (angle_deg, sharpness, grain, pattern_strength) */
+ 120:     state.uber.play[2][0] = 0.0f;  state.uber.play[2][1] = 1.20f; state.uber.play[2][2] = 0.10f; state.uber.play[2][3] = 1.0f;
+ 121:     /* Halftone Dots: play[3] = (dot_scale, max_radius, dot_style, dot_color_mode) */
+ 122:     state.uber.play[3][0] = 1.0f;  state.uber.play[3][1] = 0.68f; state.uber.play[3][2] = 0.0f; state.uber.play[3][3] = 0.0f;
+ 123:     /* Comic Dot Ink Color RGBA: play[4] = (r, g, b, color_mix) */
+ 124:     state.uber.play[4][0] = 0.20f; state.uber.play[4][1] = 0.28f; state.uber.play[4][2] = 0.56f; state.uber.play[4][3] = 0.85f;
+ 125:     /* Meadow Wind & Sky Mood: play[5] = (wind_strength, wind_speed, show_grass, dusk_mood) */
+ 126:     state.uber.play[5][0] = 0.32f; state.uber.play[5][1] = 1.75f; state.uber.play[5][2] = 1.0f; state.uber.play[5][3] = 0.22f;
+ 127:     /* Pressure Emerge Filter: play[7] = (intensity, density, fall_speed, style 0=Ink 1=Violet 2=White) */
+ 128:     state.uber.play[7][0] = 0.0f;  state.uber.play[7][1] = 18.0f; state.uber.play[7][2] = 0.55f; state.uber.play[7][3] = 0.0f;
+ 129: 
+ 130:     state.samplers[SMP_SLOT_LINEAR_REPEAT] = sg_make_sampler(&(sg_sampler_desc){ .min_filter = SG_FILTER_LINEAR,  .mag_filter = SG_FILTER_LINEAR,  .wrap_u = SG_WRAP_REPEAT,        .wrap_v = SG_WRAP_REPEAT });
+ 131:     state.samplers[SMP_SLOT_LINEAR_CLAMP]  = sg_make_sampler(&(sg_sampler_desc){ .min_filter = SG_FILTER_LINEAR,  .mag_filter = SG_FILTER_LINEAR,  .wrap_u = SG_WRAP_CLAMP_TO_EDGE, .wrap_v = SG_WRAP_CLAMP_TO_EDGE });
+ 132:     state.samplers[SMP_SLOT_NEAREST_CLAMP] = sg_make_sampler(&(sg_sampler_desc){ .min_filter = SG_FILTER_NEAREST, .mag_filter = SG_FILTER_NEAREST, .wrap_u = SG_WRAP_CLAMP_TO_EDGE, .wrap_v = SG_WRAP_CLAMP_TO_EDGE });
+ 133:     rig_init(&state.rig);
+ 134:     state.meshes[MESH_PRESET_SPHERE] = mesh_create_uv_sphere(32, 48, 0.85f);
+ 135:     state.meshes[MESH_PRESET_TORUS]  = mesh_create_torus(48, 24, 0.75f, 0.28f);
+ 136:     state.meshes[MESH_PRESET_CUBE]   = mesh_create_cube(1.20f);
+ 137:     state.ground_mesh = mesh_create_ground_plane(24.0f, -1.0f);
+ 138:     state.grass_mesh  = mesh_create_grass_field(9000, 9.5f, -1.0f);
+ 139:     state.active_mesh = MESH_PRESET_NATURE_MIX;
+ 140:     {
+ 141:         int loaded_nat = 0;
+ 142:         for (int i = 0; i < NAT_ASSET_COUNT; ++i) {
+ 143:             char npath[512];
+ 144:             snprintf(npath, sizeof(npath), "assets/nature/%s", g_nature_files[i]);
+ 145:             state.nature[i] = gltf_model_load(npath, state.assets.albedo_view);
+ 146:             if (state.nature[i].valid) loaded_nat++;
+ 147:         }
+ 148:         printf("[sandbox] Loaded %d/%d Stylized Nature MegaKit models\n", loaded_nat, NAT_ASSET_COUNT);
+ 149:         fflush(stdout);
+ 150:     }
+ 151:     assets_init_defaults(&state.assets);
+ 152:     state.meshes[MESH_PRESET_GLTF] = assets_load_gltf_mesh("assets/models/character.glb");
+ 153:     ui_init();
+ 154:     passes_init(&state.passes, sapp_width(), sapp_height());
+ 155:     vfx_init(&state.vfx);
+ 156:     state.passes.external_compute_tex_view = state.vfx.proc2d_tex_view;
+ 157:     state.passes.external_vfx = &state.vfx;
+ 158:     // [[ANCHOR:INIT_BODY]]
+ 159: }
+ 160: 
+ 161: static void frame(void) {
+ 162:     double dt = stm_sec(stm_laptime(&state.last_time));
+ 163:     (void)dt;
+ 164:     int fb_w = sapp_width();
+ 165:     int fb_h = sapp_height();
+ 166:     if (fb_w <= 0 || fb_h <= 0) { return; }
+ 167:     if (fb_w != state.passes.rt_w || fb_h != state.passes.rt_h) {
+ 168:         passes_resize(&state.passes, fb_w, fb_h);
+ 169:     }
+ 170:     float scaled_dt = state.paused ? 0.0f : (float)(dt * state.uber.time_params[3]);
+ 171:     state.total_time += scaled_dt;
+ 172:     state.frame_counter++;
+ 173:     float w = (float)sapp_width();
+ 174:     float h = (float)sapp_height();
+ 175:     state.uber.viewport[0] = w; state.uber.viewport[1] = h;
+ 176:     state.uber.viewport[2] = (w > 0.0f) ? (1.0f / w) : 0.0f;
+ 177:     state.uber.viewport[3] = (h > 0.0f) ? (1.0f / h) : 0.0f;
+ 178:     state.uber.time_params[0] = state.total_time;
+ 179:     state.uber.time_params[1] = scaled_dt;
+ 180:     state.uber.time_params[2] = (float)state.frame_counter;
+ 181:     rig_update_uniforms(&state.rig, &state.uber, (h > 0.0f) ? (w / h) : 1.0f);
+ 182:     SandboxUiState ui_state = {
+ 183:         .uber = &state.uber,
+ 184:         .assets = &state.assets,
+ 185:         .active_mesh = &state.active_mesh,
+ 186:         .paused = &state.paused,
+ 187:     };
+ 188:     ui_build_frame(&ui_state);
+ 189:     state.hotreload_accum += dt;
+ 190:     if (state.hotreload_accum >= 0.25 || ui_state.request_force_reload) {
+ 191:         state.hotreload_accum = 0.0;
+ 192:         passes_poll_hotreload(&state.passes, ui_state.request_force_reload);
+ 193:         vfx_poll_hotreload(&state.vfx, ui_state.request_force_reload);
+ 194:         // [[ANCHOR:POLL_EXTRA_SHADERS]]
+ 195:     }
+ 196:     static double fps_accum = 0.0; static int fps_frames = 0;
+ 197:     fps_accum += dt; fps_frames++;
+ 198:     if (fps_accum >= 0.5) {
+ 199:         char title[128];
+ 200:         snprintf(title, sizeof(title), "Sokol Toon Sandbox (GL 4.3) | %.0f FPS", fps_frames / fps_accum);
+ 201:         sapp_set_window_title(title);
+ 202:         fps_accum = 0.0; fps_frames = 0;
+ 203:     }
+ 204:     // [[ANCHOR:FRAME_UPDATE]]
+ 205: 
+ 206:     // [[ANCHOR:FRAME_PASSES_START]]
+ 207:     // [[ANCHOR:COMPUTE_DISPATCH_HOOK]]
+ 208:     vfx_dispatch_compute(&state.vfx, &state.uber);
+ 209:     SceneProp props[4];
+ 210:     int prop_count = 0;
+ 211:     GltfProp gprops[48];
+ 212:     int gcount = 0;
+ 213:     const SandboxMesh* active_grass = NULL;
+ 214: 
+ 215:     if (state.active_mesh == MESH_PRESET_NATURE_MIX) {
+ 216:         active_grass = &state.grass_mesh;
+ 217:         props[prop_count++] = (SceneProp){ .mesh = &state.meshes[MESH_PRESET_SPHERE], .pos = {-1.35f, -0.15f,  0.35f}, .scale = 1.0f };
+ 218:         props[prop_count++] = (SceneProp){ .mesh = &state.meshes[MESH_PRESET_TORUS],  .pos = { 1.45f, -0.50f,  0.65f}, .rot_y = -0.45f, .rot_x = 0.55f, .scale = 1.0f };
+ 219:         props[prop_count++] = (SceneProp){ .mesh = &state.meshes[MESH_PRESET_CUBE],   .pos = { 0.15f, -0.40f, -1.55f}, .rot_y =  0.42f, .scale = 1.0f };
+ 220:         /* Framing trees */
+ 221:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_COMMON_1],  .pos = {-4.5f, -1.03f, -3.2f}, .rot_y =  0.4f, .scale = 1.05f, .wind_weight = 1.00f };
+ 222:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_COMMON_3],  .pos = { 4.4f, -1.03f, -2.5f}, .rot_y = -1.1f, .scale = 1.10f, .wind_weight = 1.00f };
+ 223:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_PINE_1],    .pos = {-1.9f, -1.03f, -5.2f}, .rot_y =  0.8f, .scale = 1.15f, .wind_weight = 1.00f };
+ 224:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_PINE_3],    .pos = { 2.3f, -1.03f, -5.0f}, .rot_y = -0.5f, .scale = 1.05f, .wind_weight = 1.00f };
+ 225:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_TWISTED_1], .pos = {-5.3f, -1.03f,  1.2f}, .rot_y =  1.7f, .scale = 0.95f, .wind_weight = 1.00f };
+ 226:         /* Flowering bushes & mossy boulders */
+ 227:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_BUSH_FLOWERS],   .pos = {-2.8f, -1.00f, -1.8f}, .rot_y =  0.3f, .scale = 1.05f, .wind_weight = 0.85f };
+ 228:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_BUSH_COMMON],    .pos = { 3.2f, -1.00f, -0.9f}, .rot_y = -0.9f, .scale = 1.00f, .wind_weight = 0.85f };
+ 229:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_BUSH_FLOWERS],   .pos = { 3.0f, -1.00f,  2.1f}, .rot_y =  2.1f, .scale = 0.90f, .wind_weight = 0.85f };
+ 230:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_ROCK_1],         .pos = {-3.2f, -1.04f,  1.4f}, .rot_y =  0.6f, .scale = 1.10f };
+ 231:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_ROCK_2],         .pos = { 2.7f, -1.04f, -2.6f}, .rot_y = -1.4f, .scale = 1.00f };
+ 232:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_ROCK_3],         .pos = {-0.9f, -1.04f, -3.2f}, .rot_y =  0.9f, .scale = 0.95f };
+ 233:         /* Wildflowers, ferns, mushrooms & stone stepping path */
+ 234:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FLOWER_3],       .pos = {-2.3f, -1.00f,  1.5f}, .rot_y =  0.5f, .scale = 1.15f, .wind_weight = 0.85f };
+ 235:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FLOWER_3],       .pos = { 0.8f, -1.00f,  2.1f}, .rot_y =  1.8f, .scale = 1.10f, .wind_weight = 0.85f };
+ 236:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FLOWER_4],       .pos = { 2.2f, -1.00f, -0.1f}, .rot_y = -0.7f, .scale = 1.15f, .wind_weight = 0.85f };
+ 237:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FLOWER_4],       .pos = {-2.8f, -1.00f, -0.4f}, .rot_y =  2.4f, .scale = 1.05f, .wind_weight = 0.85f };
+ 238:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FERN_1],         .pos = {-3.5f, -1.00f, -1.0f}, .rot_y =  0.2f, .scale = 1.10f, .wind_weight = 0.85f };
+ 239:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FERN_1],         .pos = { 3.4f, -1.00f, -1.8f}, .rot_y =  1.6f, .scale = 1.05f, .wind_weight = 0.85f };
+ 240:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_MUSHROOM_COMMON],.pos = {-2.9f, -1.00f,  1.9f}, .rot_y =  0.4f, .scale = 1.15f };
+ 241:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_MUSHROOM_SHELF], .pos = { 2.2f, -1.00f, -2.1f}, .rot_y = -0.6f, .scale = 1.10f };
+ 242:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_PATH_WIDE],      .pos = { 0.0f, -0.99f,  2.6f}, .rot_y =  0.1f, .scale = 1.10f };
+ 243:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_PATH_SMALL_1],   .pos = {-0.2f, -0.99f,  1.5f}, .rot_y = -0.3f, .scale = 1.05f };
+ 244:     } else if (state.active_mesh == MESH_PRESET_FOREST) {
+ 245:         active_grass = &state.grass_mesh;
+ 246:         /* Pure Stylized Nature MegaKit clearing */
+ 247:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_ROCK_1],         .pos = {-0.7f, -1.04f, -0.6f}, .rot_y =  0.5f, .scale = 1.35f };
+ 248:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_ROCK_3],         .pos = { 0.6f, -1.04f, -1.1f}, .rot_y = -1.2f, .scale = 1.10f };
+ 249:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_MUSHROOM_COMMON],.pos = {-1.3f, -1.00f,  0.1f}, .rot_y =  0.7f, .scale = 1.35f };
+ 250:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_MUSHROOM_SHELF], .pos = { 1.1f, -1.00f, -0.5f}, .rot_y = -0.4f, .scale = 1.25f };
+ 251:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_PATH_WIDE],      .pos = { 0.2f, -0.99f,  2.9f}, .rot_y =  0.2f, .scale = 1.15f };
+ 252:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_PATH_SMALL_1],   .pos = {-0.1f, -0.99f,  1.7f}, .rot_y = -0.3f, .scale = 1.10f };
+ 253:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_PATH_SMALL_2],   .pos = { 0.3f, -0.99f,  0.6f}, .rot_y =  0.5f, .scale = 1.05f };
+ 254:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_COMMON_1],  .pos = {-3.8f, -1.03f, -2.4f}, .rot_y =  0.3f, .scale = 1.10f, .wind_weight = 1.00f };
+ 255:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_COMMON_5],  .pos = { 3.6f, -1.03f, -2.2f}, .rot_y = -0.8f, .scale = 1.15f, .wind_weight = 1.00f };
+ 256:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_TWISTED_1], .pos = {-4.3f, -1.03f,  1.3f}, .rot_y =  1.2f, .scale = 1.05f, .wind_weight = 1.00f };
+ 257:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_TWISTED_2], .pos = { 4.2f, -1.03f,  1.5f}, .rot_y = -1.6f, .scale = 1.00f, .wind_weight = 1.00f };
+ 258:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_PINE_1],    .pos = {-1.4f, -1.03f, -4.6f}, .rot_y =  0.9f, .scale = 1.20f, .wind_weight = 1.00f };
+ 259:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_TREE_PINE_3],    .pos = { 1.9f, -1.03f, -4.4f}, .rot_y = -0.4f, .scale = 1.15f, .wind_weight = 1.00f };
+ 260:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_BUSH_FLOWERS],   .pos = {-2.2f, -1.00f, -1.6f}, .rot_y =  0.6f, .scale = 1.15f, .wind_weight = 0.85f };
+ 261:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_BUSH_FLOWERS],   .pos = { 2.3f, -1.00f, -1.2f}, .rot_y = -1.1f, .scale = 1.10f, .wind_weight = 0.85f };
+ 262:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_BUSH_COMMON],    .pos = {-2.6f, -1.00f,  1.8f}, .rot_y =  2.0f, .scale = 1.00f, .wind_weight = 0.85f };
+ 263:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_BUSH_COMMON],    .pos = { 2.5f, -1.00f,  2.0f}, .rot_y =  0.4f, .scale = 0.95f, .wind_weight = 0.85f };
+ 264:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FLOWER_3],       .pos = {-1.5f, -1.00f,  1.3f}, .rot_y =  0.2f, .scale = 1.25f, .wind_weight = 0.85f };
+ 265:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FLOWER_4],       .pos = { 1.4f, -1.00f,  1.1f}, .rot_y =  1.4f, .scale = 1.25f, .wind_weight = 0.85f };
+ 266:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FLOWER_3],       .pos = { 0.1f, -1.00f, -2.3f}, .rot_y =  2.5f, .scale = 1.20f, .wind_weight = 0.85f };
+ 267:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FERN_1],         .pos = {-1.8f, -1.00f, -0.4f}, .rot_y = -0.5f, .scale = 1.20f, .wind_weight = 0.85f };
+ 268:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_FERN_1],         .pos = { 1.8f, -1.00f, -0.2f}, .rot_y =  1.3f, .scale = 1.15f, .wind_weight = 0.85f };
+ 269:         gprops[gcount++] = (GltfProp){ .model = &state.nature[NAT_PEBBLE_1],       .pos = { 0.9f, -1.00f,  1.9f}, .rot_y =  0.8f, .scale = 1.20f };
+ 270:     } else if (state.active_mesh == MESH_PRESET_MEADOW) {
+ 271:         active_grass = &state.grass_mesh;
+ 272:         props[prop_count++] = (SceneProp){ .mesh = &state.meshes[MESH_PRESET_SPHERE], .pos = {-1.35f, -0.15f,  0.35f}, .scale = 1.0f };
+ 273:         props[prop_count++] = (SceneProp){ .mesh = &state.meshes[MESH_PRESET_TORUS],  .pos = { 1.45f, -0.50f,  0.65f}, .rot_y = -0.45f, .rot_x = 0.55f, .scale = 1.0f };
+ 274:         props[prop_count++] = (SceneProp){ .mesh = &state.meshes[MESH_PRESET_CUBE],   .pos = { 0.15f, -0.40f, -1.55f}, .rot_y =  0.42f, .scale = 1.0f };
+ 275:     } else {
+ 276:         float rest_y = (state.active_mesh == MESH_PRESET_SPHERE) ? -0.15f : ((state.active_mesh == MESH_PRESET_CUBE) ? -0.40f : -0.50f);
+ 277:         props[prop_count++] = (SceneProp){ .mesh = &state.meshes[state.active_mesh], .pos = {0.0f, rest_y, 0.0f}, .scale = 1.0f };
+ 278:     }
+ 279:     toon_vfx_update(state.uber.time_params[1]);
+ 280:     passes_execute(&state.passes, &state.uber, props, prop_count, gprops, gcount, &state.ground_mesh, active_grass, &state.assets, state.samplers);
+ 281:     // [[ANCHOR:FRAME_PASSES_END]]
+ 282: 
+ 283:     sg_commit();
+ 284: }
+ 285: 
+ 286: static void event(const sapp_event* ev) {
+ 287:     (void)ev;
+ 288:     rig_handle_event(&state.rig, ev, state.ui_wants_mouse);
+ 289:     state.ui_wants_mouse = ui_handle_event(ev);
+ 290:     if (ev->type == SAPP_EVENTTYPE_KEY_DOWN && !ev->key_repeat) {
+ 291:         if (ev->key_code == SAPP_KEYCODE_F5) {
+ 292:             passes_poll_hotreload(&state.passes, true);
+ 293:             vfx_poll_hotreload(&state.vfx, true);
+ 294:         }
+ 295:         if (ev->key_code == SAPP_KEYCODE_SPACE) { state.paused = !state.paused; }
+ 296:         if (ev->key_code >= SAPP_KEYCODE_1 && ev->key_code <= SAPP_KEYCODE_6) {
+ 297:             state.uber.debug_params[0] = (float)(ev->key_code - SAPP_KEYCODE_1);
+ 298:         }
+ 299:         if (ev->key_code == SAPP_KEYCODE_F6) { preset_save_binary("assets/last_preset.bin", &state.uber); }
+ 300:         if (ev->key_code == SAPP_KEYCODE_F9) { preset_load_binary("assets/last_preset.bin", &state.uber); }
+ 301:     }
+ 302:     // [[ANCHOR:EVENT_BODY]]
+ 303: }
+ 304: 
+ 305: static void cleanup(void) {
+ 306:     for (int i = 0; i < MESH_PRESET_COUNT; ++i) mesh_destroy(&state.meshes[i]);
+ 307:     mesh_destroy(&state.ground_mesh);
+ 308:     mesh_destroy(&state.grass_mesh);
+ 309:     for (int i = 0; i < NAT_ASSET_COUNT; ++i) gltf_model_destroy(&state.nature[i]);
+ 310:     gltf_texture_cache_destroy();
+ 311:     assets_destroy(&state.assets);
+ 312:     ui_shutdown();
+ 313:     passes_destroy(&state.passes);
+ 314:     vfx_destroy(&state.vfx);
+ 315:     // [[ANCHOR:CLEANUP_BODY]]
+ 316:     sg_shutdown();
+ 317: }
+ 318: 
+ 319: sapp_desc sokol_main(int argc, char* argv[]) {
+ 320:     (void)argc; (void)argv;
+ 321:     return (sapp_desc){
+ 322:         .init_cb = init,
+ 323:         .frame_cb = frame,
+ 324:         .event_cb = event,
+ 325:         .cleanup_cb = cleanup,
+ 326:         .width = 1280,
+ 327:         .height = 720,
+ 328:         .sample_count = 1,
+ 329:         .swap_interval = 0,
+ 330:         .window_title = "Sokol Toon & Anime VFX Sandbox (GL 4.3)",
+ 331:         .logger.func = slog_func,
+ 332:     };
+ 333: }
+
+============================================================
+FILE: src\ui_panel.h
+============================================================
+   1: #pragma once
+   2: #include <stdbool.h>
+   3: #include "sokol_app.h"
+   4: #include "sandbox_types.h"
+   5: #include "asset_loader.h"
+   6: 
+   7: typedef struct {
+   8:     UberUniforms* uber;
+   9:     SandboxAssets* assets;
+  10:     int* active_mesh;
+  11:     bool* paused;
+  12:     bool request_force_reload;
+  13:     // [[ANCHOR:UI_CTX_FIELDS]]
+  14: } SandboxUiState;
+  15: 
+  16: void ui_init(void);
+  17: void ui_shutdown(void);
+  18: bool ui_handle_event(const sapp_event* ev);
+  19: void ui_build_frame(SandboxUiState* ui);
+  20: void ui_render(void);
+
+============================================================
+FILE: src\ui_panel.c
+============================================================
+   1: #include "ui_panel.h"
+   2: #include "preset_io.h"
+   3: #include "toon_vfx.h"
+   4: 
+   5: #include "shader_hotreload.h"
+   6: #include "mesh_primitives.h"
+   7: 
+   8: #define NK_INCLUDE_FIXED_TYPES
+   9: #define NK_INCLUDE_STANDARD_IO
+  10: #define NK_INCLUDE_DEFAULT_ALLOCATOR
+  11: #define NK_INCLUDE_VERTEX_BUFFER_OUTPUT
+  12: #define NK_INCLUDE_FONT_BAKING
+  13: #define NK_INCLUDE_DEFAULT_FONT
+  14: #include "nuklear.h"
+  15: #include "sokol_nuklear.h"
+  16: 
+  17: static void apply_sandbox_ui_theme(struct nk_context* ctx) {
+  18:     struct nk_style* s = &ctx->style;
+  19: 
+  20:     /* Base panel & typography */
+  21:     s->text.color               = nk_rgba(226, 232, 242, 255);
+  22:     s->window.background        = nk_rgba(24, 27, 34, 242);
+  23:     s->window.fixed_background  = nk_style_item_color(nk_rgba(24, 27, 34, 242));
+  24:     s->window.border_color      = nk_rgba(64, 76, 98, 255);
+  25:     s->window.border            = 1.0f;
+  26:     s->window.combo_border_color = nk_rgba(98, 152, 235, 255);
+  27:     s->window.combo_border      = 1.5f;
+  28:     s->window.padding           = nk_vec2(8.0f, 8.0f);
+  29:     s->window.spacing           = nk_vec2(4.0f, 4.0f);
+  30: 
+  31:     s->window.header.normal       = nk_style_item_color(nk_rgba(18, 22, 30, 255));
+  32:     s->window.header.hover        = nk_style_item_color(nk_rgba(18, 22, 30, 255));
+  33:     s->window.header.active       = nk_style_item_color(nk_rgba(24, 30, 42, 255));
+  34:     s->window.header.label_normal = nk_rgba(240, 245, 255, 255);
+  35:     s->window.header.label_hover  = nk_rgba(240, 245, 255, 255);
+  36:     s->window.header.label_active = nk_rgba(140, 195, 255, 255);
+  37: 
+  38:     /* PARENT collapsible sections (NK_TREE_TAB): bold steel-blue header bar + 16px child indent */
+  39:     s->tab.background   = nk_style_item_color(nk_rgba(44, 66, 102, 255));
+  40:     s->tab.border_color = nk_rgba(92, 138, 208, 255);
+  41:     s->tab.text         = nk_rgba(245, 248, 255, 255);
+  42:     s->tab.border       = 1.5f;
+  43:     s->tab.rounding     = 4.0f;
+  44:     s->tab.indent       = 16.0f;
+  45:     s->tab.padding      = nk_vec2(6.0f, 5.0f);
+  46:     s->tab.spacing      = nk_vec2(6.0f, 4.0f);
+  47: 
+  48:     s->tab.tab_minimize_button.normal          = nk_style_item_color(nk_rgba(68, 106, 166, 255));
+  49:     s->tab.tab_minimize_button.hover           = nk_style_item_color(nk_rgba(92, 140, 212, 255));
+  50:     s->tab.tab_minimize_button.active          = nk_style_item_color(nk_rgba(110, 162, 236, 255));
+  51:     s->tab.tab_minimize_button.border_color    = nk_rgba(120, 170, 240, 255);
+  52:     s->tab.tab_minimize_button.border          = 0.0f;
+  53:     s->tab.tab_minimize_button.rounding        = 3.0f;
+  54:     s->tab.tab_minimize_button.text_background = nk_rgba(68, 106, 166, 255);
+  55:     s->tab.tab_minimize_button.text_normal     = nk_rgba(245, 250, 255, 255);
+  56:     s->tab.tab_minimize_button.text_hover      = nk_rgba(255, 255, 255, 255);
+  57:     s->tab.tab_minimize_button.text_active     = nk_rgba(255, 255, 255, 255);
+  58:     s->tab.tab_maximize_button                 = s->tab.tab_minimize_button;
+  59: 
+  60:     /* CHILD dropdowns (nk_combo): dark recessed well + distinct right chevron button */
+  61:     s->combo.normal          = nk_style_item_color(nk_rgba(16, 19, 25, 255));
+  62:     s->combo.hover           = nk_style_item_color(nk_rgba(22, 27, 36, 255));
+  63:     s->combo.active          = nk_style_item_color(nk_rgba(28, 35, 48, 255));
+  64:     s->combo.border_color    = nk_rgba(74, 84, 104, 255);
+  65:     s->combo.label_normal    = nk_rgba(220, 228, 240, 255);
+  66:     s->combo.label_hover     = nk_rgba(245, 248, 255, 255);
+  67:     s->combo.label_active    = nk_rgba(145, 200, 255, 255);
+  68:     s->combo.symbol_normal   = nk_rgba(180, 205, 240, 255);
+  69:     s->combo.symbol_hover    = nk_rgba(245, 250, 255, 255);
+  70:     s->combo.symbol_active   = nk_rgba(145, 200, 255, 255);
+  71:     s->combo.border          = 1.0f;
+  72:     s->combo.rounding        = 3.0f;
+  73:     s->combo.content_padding = nk_vec2(6.0f, 3.0f);
+  74:     s->combo.button_padding  = nk_vec2(4.0f, 3.0f);
+  75: 
+  76:     s->combo.button.normal          = nk_style_item_color(nk_rgba(48, 56, 72, 255));
+  77:     s->combo.button.hover           = nk_style_item_color(nk_rgba(68, 96, 142, 255));
+  78:     s->combo.button.active          = nk_style_item_color(nk_rgba(86, 130, 196, 255));
+  79:     s->combo.button.border_color    = nk_rgba(74, 84, 104, 255);
+  80:     s->combo.button.border          = 0.0f;
+  81:     s->combo.button.rounding        = 2.0f;
+  82:     s->combo.button.text_background = nk_rgba(48, 56, 72, 255);
+  83:     s->combo.button.text_normal     = nk_rgba(210, 224, 245, 255);
+  84:     s->combo.button.text_hover      = nk_rgba(255, 255, 255, 255);
+  85:     s->combo.button.text_active     = nk_rgba(255, 255, 255, 255);
+  86: 
+  87:     /* Dropdown popup list items */
+  88:     s->selectable.normal              = nk_style_item_color(nk_rgba(20, 24, 32, 255));
+  89:     s->selectable.hover               = nk_style_item_color(nk_rgba(56, 98, 164, 255));
+  90:     s->selectable.pressed             = nk_style_item_color(nk_rgba(74, 126, 206, 255));
+  91:     s->selectable.normal_active       = nk_style_item_color(nk_rgba(42, 74, 126, 255));
+  92:     s->selectable.hover_active        = nk_style_item_color(nk_rgba(64, 112, 186, 255));
+  93:     s->selectable.pressed_active      = nk_style_item_color(nk_rgba(80, 134, 214, 255));
+  94:     s->selectable.text_normal         = nk_rgba(216, 224, 238, 255);
+  95:     s->selectable.text_hover          = nk_rgba(255, 255, 255, 255);
+  96:     s->selectable.text_pressed        = nk_rgba(255, 255, 255, 255);
+  97:     s->selectable.text_normal_active  = nk_rgba(255, 255, 255, 255);
+  98:     s->selectable.text_hover_active   = nk_rgba(255, 255, 255, 255);
+  99:     s->selectable.text_pressed_active = nk_rgba(255, 255, 255, 255);
+ 100:     s->selectable.rounding            = 2.0f;
+ 101: 
+ 102:     /* Sliders/properties, buttons, checkboxes, and text inputs */
+ 103:     s->property.normal       = nk_style_item_color(nk_rgba(26, 30, 39, 255));
+ 104:     s->property.hover        = nk_style_item_color(nk_rgba(32, 38, 50, 255));
+ 105:     s->property.active       = nk_style_item_color(nk_rgba(38, 46, 62, 255));
+ 106:     s->property.border_color = nk_rgba(56, 64, 80, 255);
+ 107:     s->property.border       = 1.0f;
+ 108:     s->property.rounding     = 3.0f;
+ 109: 
+ 110:     s->button.normal       = nk_style_item_color(nk_rgba(48, 55, 70, 255));
+ 111:     s->button.hover        = nk_style_item_color(nk_rgba(66, 86, 120, 255));
+ 112:     s->button.active       = nk_style_item_color(nk_rgba(82, 122, 184, 255));
+ 113:     s->button.border_color = nk_rgba(78, 90, 112, 255);
+ 114:     s->button.border       = 1.0f;
+ 115:     s->button.rounding     = 3.0f;
+ 116:     s->button.text_normal  = nk_rgba(232, 238, 248, 255);
+ 117:     s->button.text_hover   = nk_rgba(255, 255, 255, 255);
+ 118:     s->button.text_active  = nk_rgba(255, 255, 255, 255);
+ 119: 
+ 120:     s->checkbox.normal        = nk_style_item_color(nk_rgba(18, 22, 30, 255));
+ 121:     s->checkbox.hover         = nk_style_item_color(nk_rgba(28, 34, 46, 255));
+ 122:     s->checkbox.active        = nk_style_item_color(nk_rgba(34, 42, 58, 255));
+ 123:     s->checkbox.border_color  = nk_rgba(86, 102, 130, 255);
+ 124:     s->checkbox.cursor_normal = nk_style_item_color(nk_rgba(92, 156, 245, 255));
+ 125:     s->checkbox.cursor_hover  = nk_style_item_color(nk_rgba(122, 180, 255, 255));
+ 126: 
+ 127:     s->edit.normal       = nk_style_item_color(nk_rgba(16, 19, 25, 255));
+ 128:     s->edit.hover        = nk_style_item_color(nk_rgba(20, 24, 32, 255));
+ 129:     s->edit.active       = nk_style_item_color(nk_rgba(24, 30, 42, 255));
+ 130:     s->edit.border_color = nk_rgba(78, 92, 118, 255);
+ 131:     s->edit.border       = 1.0f;
+ 132:     s->edit.rounding     = 3.0f;
+ 133: }
+ 134: 
+ 135: static int ui_labeled_combo(struct nk_context* ctx, const char* label,
+ 136:                             const char** items, int count, int selected, int popup_h) {
+ 137:     static const float ratios[2] = { 0.34f, 0.66f };
+ 138:     nk_layout_row(ctx, NK_DYNAMIC, 24, 2, ratios);
+ 139:     nk_label_colored(ctx, label, NK_TEXT_LEFT, nk_rgba(154, 172, 202, 255));
+ 140:     return nk_combo(ctx, items, count, selected, 22, nk_vec2(220.0f, (float)popup_h));
+ 141: }
+ 142: #include <stdio.h>
+ 143: #include <string.h>
+ 144: 
+ 145: void ui_init(void) {
+ 146:     snk_setup(&(snk_desc_t){ .enable_set_mouse_cursor = false });
+ 147: }
+ 148: 
+ 149: void ui_shutdown(void) {
+ 150:     snk_shutdown();
+ 151: }
+ 152: 
+ 153: bool ui_handle_event(const sapp_event* ev) {
+ 154:     return snk_handle_event(ev);
+ 155: }
+ 156: 
+ 157: void ui_build_frame(SandboxUiState* ui) {
+ 158:     struct nk_context* ctx = snk_new_frame();
+ 159:     static bool ui_theme_applied = false;
+ 160:     if (!ui_theme_applied) { apply_sandbox_ui_theme(ctx); ui_theme_applied = true; }
+ 161: 
+ 162:     /* On-Screen Shader Compilation Error Banner */
+ 163:     const char* err = hotreload_get_last_error();
+ 164:     if (err && err[0] != '\0') {
+ 165:         if (nk_begin(ctx, "SHADER COMPILE ERROR (Previous Shader Kept Active)",
+ 166:                      nk_rect(20, 20, 760, 180),
+ 167:                      NK_WINDOW_BORDER | NK_WINDOW_TITLE | NK_WINDOW_MOVABLE)) {
+ 168:             nk_layout_row_dynamic(ctx, 26, 1);
+ 169:             if (nk_button_label(ctx, "Dismiss Error")) {
+ 170:                 hotreload_clear_error();
+ 171:             }
+ 172:             nk_layout_row_dynamic(ctx, 110, 1);
+ 173:             nk_label_wrap(ctx, err);
+ 174:         }
+ 175:         nk_end(ctx);
+ 176:     }
+ 177: 
+ 178:     if (nk_begin(ctx, "Toon & VFX Inspector", nk_rect(12, 12, 330, 680),
+ 179:                  NK_WINDOW_BORDER | NK_WINDOW_MOVABLE | NK_WINDOW_SCALABLE | NK_WINDOW_MINIMIZABLE | NK_WINDOW_TITLE)) {
+ 180:         UberUniforms* u = ui->uber;
+ 181: 
+ 182:         /* Playback & Reload */
+ 183:         nk_layout_row_dynamic(ctx, 24, 2);
+ 184:         if (nk_button_label(ctx, *ui->paused ? "Resume VFX" : "Pause VFX")) { *ui->paused = !(*ui->paused); }
+ 185:         if (nk_button_label(ctx, "Force Reload (F5)")) { ui->request_force_reload = true; }
+ 186:         nk_layout_row_dynamic(ctx, 20, 1);
+ 187:         nk_property_float(ctx, "Time Scale", 0.0f, &u->time_params[3], 3.0f, 0.05f, 0.02f);
+ 188: 
+ 189:         /* Mesh & Ramp Switcher */
+ 190:         static const char* mesh_names[] = { "Nature + Primitives Meadow", "Enchanted Forest Clearing", "Primitive Meadow", "UV Sphere (Studio)", "Torus (Studio)", "Stylized Cube (Studio)", "Character (.glb)" };
+ 191:         static const char* ramp_names[] = { "Hard 2-Tone", "Soft 3-Band", "Anime Warm Shift" };
+ 192:         static const char* debug_names[] = { "Final", "World Normals", "Vertex Colors", "UVs", "Depth", "Raw Shadow Map" };
+ 193:         static const char* outline_names[] = { "Off", "Inverted-Hull", "Screen-Space", "Both" };
+ 194: 
+ 195:         nk_layout_row_dynamic(ctx, 24, 1);
+ 196:         *ui->active_mesh = ui_labeled_combo(ctx, "Scene", mesh_names, MESH_PRESET_COUNT, *ui->active_mesh, (int)(120));
+ 197:         ui->assets->active_ramp = ui_labeled_combo(ctx, "Toon Ramp", ramp_names, RAMP_PRESET_COUNT, ui->assets->active_ramp, (int)(120));
+ 198: 
+ 199:         int dbg = (int)u->debug_params[0];
+ 200:         dbg = ui_labeled_combo(ctx, "Debug View", debug_names, DEBUG_VIEW_COUNT, dbg, (int)(180));
+ 201:         u->debug_params[0] = (float)dbg;
+ 202: 
+ 203:         /* Toon & Lighting */
+ 204:         nk_layout_row_dynamic(ctx, 4, 1); nk_spacing(ctx, 1); /* tab gap */
+ 205:         if (nk_tree_push(ctx, NK_TREE_TAB, "Toon & Shadows", NK_MAXIMIZED)) {
+ 206:             nk_layout_row_dynamic(ctx, 20, 1);
+ 207:             int use_ramp = u->debug_params[1] > 0.5f ? 1 : 0;
+ 208:             nk_checkbox_label(ctx, "Use 1D Toon Ramp Texture", &use_ramp);
+ 209:             u->debug_params[1] = (float)use_ramp;
+ 210:             int use_sdf = u->shadow_params[3] > 0.5f ? 1 : 0;
+ 211:             nk_checkbox_label(ctx, "Use SDF Face Shadow Map", &use_sdf);
+ 212:             u->shadow_params[3] = (float)use_sdf;
+ 213:             nk_property_float(ctx, "Shadow Threshold", -1.0f, &u->toon_params[0], 1.0f, 0.02f, 0.01f);
+ 214:             nk_property_float(ctx, "Shadow Feather",    0.001f, &u->toon_params[1], 0.5f, 0.01f, 0.005f);
+ 215:             nk_property_float(ctx, "Rim Power",         0.5f, &u->toon_params[2], 12.0f, 0.2f, 0.1f);
+ 216:             nk_property_float(ctx, "Rim Intensity",     0.0f, &u->toon_params[3], 3.0f, 0.05f, 0.02f);
+ 217:             nk_property_float(ctx, "Shadow Bias",       0.0f, &u->shadow_tint[3], 0.02f, 0.0005f, 0.0002f);
+ 218:             nk_tree_pop(ctx);
+ 219:         }
+ 220: 
+ 221:         /* Dual Outline Controls */
+ 222:         nk_layout_row_dynamic(ctx, 4, 1); nk_spacing(ctx, 1); /* tab gap */
+ 223:         if (nk_tree_push(ctx, NK_TREE_TAB, "Outlines (Dual Mode)", NK_MINIMIZED)) {
+ 224:             nk_layout_row_dynamic(ctx, 24, 1);
+ 225:             int om = (int)u->outline_params[2];
+ 226:             om = ui_labeled_combo(ctx, "Outline", outline_names, 4, om, (int)(140));
+ 227:             u->outline_params[2] = (float)om;
+ 228:             nk_property_float(ctx, "Hull Thickness", 0.0f, &u->outline_params[0], 0.15f, 0.002f, 0.001f);
+ 229:             nk_property_float(ctx, "Dist Scale",     0.0f, &u->outline_params[1], 2.0f, 0.05f, 0.02f);
+ 230:             nk_property_float(ctx, "Edge Threshold", 0.01f, &u->outline_params[3], 2.0f, 0.02f, 0.01f);
+ 231:             nk_tree_pop(ctx);
+ 232:         }
+ 233: 
+ 234:         /* 8 Spare Playground vec4 Slots */
+ 235:         nk_layout_row_dynamic(ctx, 4, 1); nk_spacing(ctx, 1); /* tab gap */
+ 236:         if (nk_tree_push(ctx, NK_TREE_TAB, "Playground Slots (u_play[0..7])", NK_MINIMIZED)) {
+ 237:             char lbl[32];
+ 238:             for (int p = 0; p < 8; ++p) {
+ 239:                 nk_layout_row_dynamic(ctx, 18, 4);
+ 240:                 for (int c = 0; c < 4; ++c) {
+ 241:                     snprintf(lbl, sizeof(lbl), "P%d.%c", p, "xyzw"[c]);
+ 242:                     nk_property_float(ctx, lbl, -10.0f, &u->play[p][c], 10.0f, 0.05f, 0.02f);
+ 243:                 }
+ 244:             }
+ 245:             nk_tree_pop(ctx);
+ 246:         }
+ 247:         nk_layout_row_dynamic(ctx, 4, 1); nk_spacing(ctx, 1); /* tab gap */
+ 248:         if (nk_tree_push(ctx, NK_TREE_TAB, "2D/3D Compute VFX", NK_MINIMIZED)) {
+ 249:             nk_layout_row_dynamic(ctx, 20, 1);
+ 250:             int vfx_on = u->debug_params[2] > 0.5f ? 1 : 0;
+ 251:             nk_checkbox_label(ctx, "Enable Compute VFX Composite", &vfx_on);
+ 252:             u->debug_params[2] = (float)vfx_on;
+ 253:             nk_property_float(ctx, "Impact Frame Mix", 0.0f, &u->debug_params[3], 1.0f, 0.05f, 0.02f);
+ 254:             int p3d_on = u->play[0][2] > 0.5f ? 1 : 0;
+ 255:             nk_checkbox_label(ctx, "Enable Roaming Fireflies", &p3d_on);
+ 256:             u->play[0][2] = (float)p3d_on;
+ 257:             nk_property_float(ctx, "Wander Speed",  -5.0f, &u->play[0][0], 5.0f, 0.1f, 0.05f);
+ 258:             nk_property_float(ctx, "Firefly Size",    0.2f, &u->play[0][1], 4.0f, 0.1f, 0.05f);
+ 259:             nk_property_float(ctx, "Blink Speed",    0.0f, &u->play[0][3], 4.0f, 0.1f, 0.05f);
+ 260:             nk_tree_pop(ctx);
+ 261:         }
+ 262:         nk_layout_row_dynamic(ctx, 4, 1); nk_spacing(ctx, 1); /* tab gap */
+ 263:         if (nk_tree_push(ctx, NK_TREE_TAB, "Shadow Style (Exclusive)", NK_MAXIMIZED)) {
+ 264:             static const char* shadow_types[] = { "Flat Cel", "Ink Hatches", "Halftone Dots" };
+ 265:             static const char* map_names[]    = { "Screen-Space", "Mesh UVs", "View-Stabilized" };
+ 266:             static const char* dot_styles[]   = { "Ben-Day 45 deg", "Staggered Comic", "Square Screen", "Pattern Tex (R)" };
+ 267:             static const char* dot_cmodes[]   = { "Custom Comic Color", "CMYK Comic Print" };
+ 268: 
+ 269:             nk_layout_row_dynamic(ctx, 24, 1);
+ 270:             int st = (int)(u->play[1][0] + 0.5f);
+ 271:             if (st < 0) st = 0; if (st > 2) st = 2;
+ 272:             st = ui_labeled_combo(ctx, "Shadow", shadow_types, 3, st, (int)(120));
+ 273:             u->play[1][0] = (float)st;
+ 274: 
+ 275:             if (st == 0) {
+ 276:                 nk_layout_row_dynamic(ctx, 20, 1);
+ 277:                 nk_label(ctx, "Pure stepped cel shading active.", NK_TEXT_LEFT);
+ 278:             } else {
+ 279:                 int mm = (int)(u->play[1][2] + 0.5f);
+ 280:                 if (mm < 0) mm = 0; if (mm > 2) mm = 2;
+ 281:                 mm = ui_labeled_combo(ctx, "Mapping", map_names, 3, mm, (int)(120));
+ 282:                 u->play[1][2] = (float)mm;
+ 283: 
+ 284:                 nk_layout_row_dynamic(ctx, 20, 1);
+ 285:                 nk_property_float(ctx, "Pattern Strength", 0.0f,   &u->play[2][3], 1.0f,   0.05f, 0.02f);
+ 286:                 nk_property_float(ctx, "Pattern Scale",    1.0f,   &u->play[1][1], 80.0f,  0.5f,  0.2f);
+ 287:                 nk_property_float(ctx, "Pattern Angle",   -180.0f, &u->play[2][0], 180.0f, 5.0f,  1.0f);
+ 288:                 nk_property_float(ctx, "Ink Sharpness",    0.2f,   &u->play[2][1], 4.0f,   0.1f,  0.05f);
+ 289:                 nk_property_float(ctx, "Paper Grain",      0.0f,   &u->play[2][2], 0.5f,   0.02f, 0.01f);
+ 290: 
+ 291:                 if (st == 1) {
+ 292:                     nk_property_float(ctx, "Cross-Hatch Depth", 0.0f, &u->play[1][3], 1.0f, 0.05f, 0.02f);
+ 293:                 } else if (st == 2) {
+ 294:                     nk_layout_row_dynamic(ctx, 24, 1);
+ 295:                     int ds = (int)(u->play[3][2] + 0.5f);
+ 296:                     if (ds < 0) ds = 0; if (ds > 3) ds = 3;
+ 297:                     ds = ui_labeled_combo(ctx, "Dot Style", dot_styles, 4, ds, (int)(140));
+ 298:                     u->play[3][2] = (float)ds;
+ 299: 
+ 300:                     int dcm = (int)(u->play[3][3] + 0.5f);
+ 301:                     if (dcm < 0) dcm = 0; if (dcm > 1) dcm = 1;
+ 302:                     dcm = ui_labeled_combo(ctx, "Dot Color", dot_cmodes, 2, dcm, (int)(90));
+ 303:                     u->play[3][3] = (float)dcm;
+ 304: 
+ 305:                     nk_layout_row_dynamic(ctx, 20, 1);
+ 306:                     nk_property_float(ctx, "Dot Scale",      0.25f, &u->play[3][0], 4.0f,  0.1f,  0.05f);
+ 307:                     nk_property_float(ctx, "Max Dot Radius", 0.25f, &u->play[3][1], 0.95f, 0.02f, 0.01f);
+ 308:                     nk_property_float(ctx, "Dot Color Mix",  0.0f,  &u->play[4][3], 1.0f,  0.05f, 0.02f);
+ 309: 
+ 310:                     if (dcm == 0) {
+ 311:                         struct nk_colorf dc = { u->play[4][0], u->play[4][1], u->play[4][2], 1.0f };
+ 312:                         static const float col_r[2] = { 0.34f, 0.66f };
+ 313:                         nk_layout_row(ctx, NK_DYNAMIC, 24, 2, col_r);
+ 314:                         nk_label_colored(ctx, "Dot Ink", NK_TEXT_LEFT, nk_rgba(154, 172, 202, 255));
+ 315:                         if (nk_combo_begin_color(ctx, nk_rgb_cf(dc), nk_vec2(240, 240))) {
+ 316:                             nk_layout_row_dynamic(ctx, 130, 1);
+ 317:                             dc = nk_color_picker(ctx, dc, NK_RGB);
+ 318:                             nk_layout_row_dynamic(ctx, 20, 1);
+ 319:                             dc.r = nk_propertyf(ctx, "#R:", 0.0f, dc.r, 1.0f, 0.01f, 0.005f);
+ 320:                             dc.g = nk_propertyf(ctx, "#G:", 0.0f, dc.g, 1.0f, 0.01f, 0.005f);
+ 321:                             dc.b = nk_propertyf(ctx, "#B:", 0.0f, dc.b, 1.0f, 0.01f, 0.005f);
+ 322:                             u->play[4][0] = dc.r; u->play[4][1] = dc.g; u->play[4][2] = dc.b;
+ 323:                             nk_combo_end(ctx);
+ 324:                         }
+ 325:                         nk_layout_row_dynamic(ctx, 22, 4);
+ 326:                         if (nk_button_label(ctx, "Magenta")) { u->play[4][0]=0.88f; u->play[4][1]=0.14f; u->play[4][2]=0.36f; }
+ 327:                         if (nk_button_label(ctx, "Cyan"))    { u->play[4][0]=0.06f; u->play[4][1]=0.68f; u->play[4][2]=0.92f; }
+ 328:                         if (nk_button_label(ctx, "Gold"))    { u->play[4][0]=0.95f; u->play[4][1]=0.65f; u->play[4][2]=0.08f; }
+ 329:                         if (nk_button_label(ctx, "Ink"))     { u->play[4][0]=0.10f; u->play[4][1]=0.11f; u->play[4][2]=0.26f; }
+ 330:                     }
+ 331:                 }
+ 332:             }
+ 333:             nk_tree_pop(ctx);
+ 334:         }
+ 335:         nk_layout_row_dynamic(ctx, 4, 1); nk_spacing(ctx, 1); /* tab gap */
+ 336:         if (nk_tree_push(ctx, NK_TREE_TAB, "Grass Meadow & Mood", NK_MAXIMIZED)) {
+ 337:             nk_layout_row_dynamic(ctx, 20, 1);
+ 338:             int grass_on = u->play[5][2] > 0.5f ? 1 : 0;
+ 339:             nk_checkbox_label(ctx, "Show Grass Field", &grass_on);
+ 340:             u->play[5][2] = (float)grass_on;
+ 341:             nk_property_float(ctx, "Wind Strength", 0.0f, &u->play[5][0], 1.0f, 0.02f, 0.01f);
+ 342:             nk_property_float(ctx, "Wind Speed",    0.0f, &u->play[5][1], 5.0f, 0.1f,  0.05f);
+ 343:             nk_property_float(ctx, "Dusk Mood",     0.0f, &u->play[5][3], 1.0f, 0.05f, 0.02f);
+ 344:             nk_tree_pop(ctx);
+ 345:         }
+ 346:         nk_layout_row_dynamic(ctx, 4, 1); nk_spacing(ctx, 1); /* tab gap */
+ 347:         if (nk_tree_push(ctx, NK_TREE_TAB, "Shader Presets", NK_MAXIMIZED)) {
+ 348:             static ShaderPresetManager g_presets = {0};
+ 349:             if (!g_presets.initialized) {
+ 350:                 g_presets.initialized = true;
+ 351:                 shader_preset_capture_defaults(&g_presets, u);
+ 352:                 snprintf(g_presets.input_name, sizeof(g_presets.input_name), "my_preset");
+ 353:                 shader_preset_refresh(&g_presets);
+ 354:             }
+ 355: 
+ 356:             nk_layout_row_dynamic(ctx, 24, 1);
+ 357:             if (g_presets.count > 0) {
+ 358:                 if (g_presets.selected < 0 || g_presets.selected >= g_presets.count) g_presets.selected = 0;
+ 359:                 g_presets.selected = ui_labeled_combo(ctx, "Preset", g_presets.name_ptrs, g_presets.count, g_presets.selected, (int)(160));
+ 360:                 nk_layout_row_dynamic(ctx, 22, 3);
+ 361:                 if (nk_button_label(ctx, "Load")) {
+ 362:                     shader_preset_load(&g_presets, g_presets.names[g_presets.selected], u);
+ 363:                 }
+ 364:                 if (nk_button_label(ctx, "Overwrite")) {
+ 365:                     shader_preset_save(&g_presets, g_presets.names[g_presets.selected], u);
+ 366:                 }
+ 367:                 if (nk_button_label(ctx, "Delete")) {
+ 368:                     shader_preset_delete(&g_presets, g_presets.names[g_presets.selected]);
+ 369:                 }
+ 370:             } else {
+ 371:                 nk_label(ctx, "No saved .preset files in presets/", NK_TEXT_LEFT);
+ 372:             }
+ 373: 
+ 374:             nk_layout_row_dynamic(ctx, 24, 1);
+ 375:             nk_edit_string_zero_terminated(ctx, NK_EDIT_FIELD, g_presets.input_name, SHADER_PRESET_NAME_MAX - 1, nk_filter_ascii);
+ 376: 
+ 377:             nk_layout_row_dynamic(ctx, 22, 3);
+ 378:             if (nk_button_label(ctx, "Save New")) {
+ 379:                 shader_preset_save(&g_presets, g_presets.input_name, u);
+ 380:             }
+ 381:             if (nk_button_label(ctx, "Refresh")) {
+ 382:                 shader_preset_refresh(&g_presets);
+ 383:                 snprintf(g_presets.status_msg, sizeof(g_presets.status_msg), "Found %d preset(s)", g_presets.count);
+ 384:             }
+ 385:             if (nk_button_label(ctx, "Reset")) {
+ 386:                 shader_preset_reset_defaults(&g_presets, u);
+ 387:             }
+ 388: 
+ 389:             if (g_presets.status_msg[0]) {
+ 390:                 nk_layout_row_dynamic(ctx, 18, 1);
+ 391:                 nk_label(ctx, g_presets.status_msg, NK_TEXT_LEFT);
+ 392:             }
+ 393:             nk_tree_pop(ctx);
+ 394:         }
+ 395:         nk_layout_row_dynamic(ctx, 4, 1); nk_spacing(ctx, 1); /* tab gap */
+ 396:         if (nk_tree_push(ctx, NK_TREE_TAB, "Anime VFX & Pressure", NK_MAXIMIZED)) {
+ 397:             ToonVfxParams* vp = toon_vfx_get_params();
+ 398:             static int   vfx_loop = 0;
+ 399:             static int   vfx_last = TOON_VFX_AIR_EXPLOSION_LARGE;
+ 400:             static float loop_acc = 0.0f;
+ 401: 
+ 402:             nk_layout_row_dynamic(ctx, 20, 1);
+ 403:             nk_property_float(ctx, "VFX Scale", 0.3f, &vp->scale, 3.0f, 0.1f, 0.05f);
+ 404:             nk_checkbox_label(ctx, "Auto-Loop Last Triggered VFX", &vfx_loop);
+ 405: 
+ 406:             nk_layout_row_dynamic(ctx, 24, 2);
+ 407:             if (nk_button_label(ctx, "Ground Explode (S)")) { vfx_last = TOON_VFX_GROUND_EXPLOSION_SMALL; toon_vfx_trigger(vfx_last, 0.0f,-0.98f,          0.25f, vp->scale); loop_acc = 0.0f; }
+ 408:             if (nk_button_label(ctx, "Ground Explode (L)")) { vfx_last = TOON_VFX_GROUND_EXPLOSION_LARGE; toon_vfx_trigger(vfx_last, 0.0f,-0.98f,          0.25f, vp->scale); loop_acc = 0.0f; }
+ 409:             if (nk_button_label(ctx, "Air Explode (S)"))    { vfx_last = TOON_VFX_AIR_EXPLOSION_SMALL;    toon_vfx_trigger(vfx_last, 0.0f, vp->air_height, 0.00f, vp->scale); loop_acc = 0.0f; }
+ 410:             if (nk_button_label(ctx, "Air Explode (L)"))    { vfx_last = TOON_VFX_AIR_EXPLOSION_LARGE;    toon_vfx_trigger(vfx_last, 0.0f, vp->air_height, 0.00f, vp->scale); loop_acc = 0.0f; }
+ 411:             if (nk_button_label(ctx, "Muzzle Flash"))       { vfx_last = TOON_VFX_MUZZLE_FLASH;           toon_vfx_trigger(vfx_last, 0.0f, 0.10f,          0.40f, vp->scale); loop_acc = 0.0f; }
+ 412:             if (nk_button_label(ctx, "Sparkling Stars"))    { vfx_last = TOON_VFX_SPARKLING_STARS;        toon_vfx_trigger(vfx_last, 0.0f, 0.35f,          0.00f, vp->scale); loop_acc = 0.0f; }
+ 413:             if (nk_button_label(ctx, "Anticipate (S)"))     { vfx_last = TOON_VFX_ANTICIPATION_SMALL;     toon_vfx_trigger(vfx_last, 0.0f, 0.25f,          0.00f, vp->scale); loop_acc = 0.0f; }
+ 414:             if (nk_button_label(ctx, "Anticipate (L)"))     { vfx_last = TOON_VFX_ANTICIPATION_LARGE;     toon_vfx_trigger(vfx_last, 0.0f, 0.35f,          0.00f, vp->scale); loop_acc = 0.0f; }
+ 415:             if (nk_button_label(ctx, "Ground Shockwave"))   { vfx_last = TOON_VFX_GROUND_SHOCKWAVE;       toon_vfx_trigger(vfx_last, 0.0f,-0.95f,          0.00f, vp->scale); loop_acc = 0.0f; }
+ 416:             if (nk_button_label(ctx, "Air Shockwave"))      { vfx_last = TOON_VFX_AIR_SHOCKWAVE;          toon_vfx_trigger(vfx_last, 0.0f, vp->air_height, 0.00f, vp->scale); loop_acc = 0.0f; }
+ 417: 
+ 418:             nk_layout_row_dynamic(ctx, 20, 1);
+ 419:             if (nk_button_label(ctx, "Clear Active VFX")) { toon_vfx_clear(); }
+ 420: 
+ 421:             if (nk_tree_push(ctx, NK_TREE_NODE, "VFX Parameters & Colors", NK_MINIMIZED)) {
+ 422:                 nk_layout_row_dynamic(ctx, 20, 1);
+ 423:                 nk_property_float(ctx, "Playback Speed",    0.15f, &vp->speed,             2.50f, 0.05f, 0.02f);
+ 424:                 nk_property_float(ctx, "Anticipation Mult", 0.00f, &vp->anticipation_mult, 2.00f, 0.05f, 0.02f);
+ 425:                 nk_property_float(ctx, "Cloud Billow",      0.00f, &vp->billow_amp,        2.00f, 0.05f, 0.02f);
+ 426:                 nk_property_float(ctx, "Glow Intensity",    0.30f, &vp->glow_intensity,    2.50f, 0.05f, 0.02f);
+ 427:                 nk_property_float(ctx, "Smoke Under-Glow",  0.00f, &vp->smoke_underglow,   2.00f, 0.05f, 0.02f);
+ 428:                 nk_property_float(ctx, "Air Spawn Height",  0.10f, &vp->air_height,        3.20f, 0.05f, 0.02f);
+ 429: 
+ 430:                 static const float vfx_col_r[2] = { 0.38f, 0.62f };
+ 431:                 struct nk_colorf c_core = { vp->color_core[0], vp->color_core[1], vp->color_core[2], 1.0f };
+ 432:                 nk_layout_row(ctx, NK_DYNAMIC, 22, 2, vfx_col_r);
+ 433:                 nk_label_colored(ctx, "Core Color", NK_TEXT_LEFT, nk_rgba(154, 172, 202, 255));
+ 434:                 if (nk_combo_begin_color(ctx, nk_rgb_cf(c_core), nk_vec2(230, 230))) {
+ 435:                     nk_layout_row_dynamic(ctx, 120, 1);
+ 436:                     c_core = nk_color_picker(ctx, c_core, NK_RGB);
+ 437:                     vp->color_core[0] = c_core.r; vp->color_core[1] = c_core.g; vp->color_core[2] = c_core.b;
+ 438:                     nk_combo_end(ctx);
+ 439:                 }
+ 440: 
+ 441:                 struct nk_colorf c_flm = { vp->color_flame[0], vp->color_flame[1], vp->color_flame[2], 1.0f };
+ 442:                 nk_layout_row(ctx, NK_DYNAMIC, 22, 2, vfx_col_r);
+ 443:                 nk_label_colored(ctx, "Flame Color", NK_TEXT_LEFT, nk_rgba(154, 172, 202, 255));
+ 444:                 if (nk_combo_begin_color(ctx, nk_rgb_cf(c_flm), nk_vec2(230, 230))) {
+ 445:                     nk_layout_row_dynamic(ctx, 120, 1);
+ 446:                     c_flm = nk_color_picker(ctx, c_flm, NK_RGB);
+ 447:                     vp->color_flame[0] = c_flm.r; vp->color_flame[1] = c_flm.g; vp->color_flame[2] = c_flm.b;
+ 448:                     nk_combo_end(ctx);
+ 449:                 }
+ 450: 
+ 451:                 nk_layout_row_dynamic(ctx, 22, 4);
+ 452:                 if (nk_button_label(ctx, "Fire"))   { vp->color_core[0]=1.00f; vp->color_core[1]=0.94f; vp->color_core[2]=0.42f; vp->color_flame[0]=0.98f; vp->color_flame[1]=0.30f; vp->color_flame[2]=0.08f; }
+ 453:                 if (nk_button_label(ctx, "Plasma")) { vp->color_core[0]=0.84f; vp->color_core[1]=0.98f; vp->color_core[2]=1.00f; vp->color_flame[0]=0.14f; vp->color_flame[1]=0.56f; vp->color_flame[2]=1.00f; }
+ 454:                 if (nk_button_label(ctx, "Arcane")) { vp->color_core[0]=1.00f; vp->color_core[1]=0.76f; vp->color_core[2]=0.98f; vp->color_flame[0]=0.62f; vp->color_flame[1]=0.18f; vp->color_flame[2]=0.96f; }
+ 455:                 if (nk_button_label(ctx, "Toxic"))  { vp->color_core[0]=0.90f; vp->color_core[1]=1.00f; vp->color_core[2]=0.52f; vp->color_flame[0]=0.22f; vp->color_flame[1]=0.86f; vp->color_flame[2]=0.24f; }
+ 456: 
+ 457:                 nk_layout_row_dynamic(ctx, 20, 1);
+ 458:                 if (nk_button_label(ctx, "Reset VFX Defaults")) { toon_vfx_reset_params(); }
+ 459:                 nk_tree_pop(ctx);
+ 460:             }
+ 461: 
+ 462:             if (vfx_loop) {
+ 463:                 float eff_spd = (vp->speed > 0.1f) ? vp->speed : 0.1f;
+ 464:                 loop_acc += u->time_params[1] * eff_spd;
+ 465:                 float period = 1.05f;
+ 466:                 if      (vfx_last == TOON_VFX_MUZZLE_FLASH)           period = 0.45f;
+ 467:                 else if (vfx_last == TOON_VFX_GROUND_EXPLOSION_SMALL) period = 1.65f;
+ 468:                 else if (vfx_last == TOON_VFX_GROUND_EXPLOSION_LARGE) period = 2.95f;
+ 469:                 else if (vfx_last == TOON_VFX_AIR_EXPLOSION_SMALL)    period = 1.45f;
+ 470:                 else if (vfx_last == TOON_VFX_AIR_EXPLOSION_LARGE)    period = 2.75f;
+ 471:                 if (loop_acc >= period) {
+ 472:                     loop_acc = 0.0f;
+ 473:                     float sy = 0.25f, sz = 0.0f;
+ 474:                     if (vfx_last == TOON_VFX_GROUND_SHOCKWAVE)            { sy = -0.95f; }
+ 475:                     else if (vfx_last == TOON_VFX_AIR_SHOCKWAVE ||
+ 476:                              vfx_last == TOON_VFX_AIR_EXPLOSION_SMALL ||
+ 477:                              vfx_last == TOON_VFX_AIR_EXPLOSION_LARGE)    { sy = vp->air_height; }
+ 478:                     else if (vfx_last == TOON_VFX_MUZZLE_FLASH)           { sy = 0.10f; sz = 0.40f; }
+ 479:                     else if (vfx_last == TOON_VFX_GROUND_EXPLOSION_SMALL ||
+ 480:                              vfx_last == TOON_VFX_GROUND_EXPLOSION_LARGE) { sy = -0.98f; sz = 0.25f; }
+ 481:                     toon_vfx_trigger((ToonVfxId)vfx_last, 0.0f, sy, sz, vp->scale);
+ 482:                 }
+ 483:             }
+ 484: 
+ 485:             nk_layout_row_dynamic(ctx, 18, 1);
+ 486:             nk_label_colored(ctx, "-- Pressure Emerge (Camera Filter) --", NK_TEXT_LEFT, nk_rgba(154, 172, 202, 255));
+ 487:             static const char* pressure_styles[] = { "Dark Menacing Ink", "Violet Aura", "White Speedlines" };
+ 488:             int ps = (int)(u->play[7][3] + 0.5f);
+ 489:             if (ps < 0) ps = 0; if (ps > 2) ps = 2;
+ 490:             ps = ui_labeled_combo(ctx, "Style", pressure_styles, 3, ps, 110);
+ 491:             u->play[7][3] = (float)ps;
+ 492: 
+ 493:             nk_layout_row_dynamic(ctx, 20, 1);
+ 494:             nk_property_float(ctx, "Pressure Mix",  0.0f, &u->play[7][0],   1.0f, 0.05f, 0.02f);
+ 495:             nk_property_float(ctx, "Line Density",  4.0f, &u->play[7][1],  60.0f, 1.0f,  0.5f);
+ 496:             nk_property_float(ctx, "Fall Speed",   0.10f, &u->play[7][2],   3.0f, 0.05f, 0.02f);
+ 497:             nk_tree_pop(ctx);
+ 498:         }
+ 499:         // [[ANCHOR:UI_EXTRA_TABS]]
+ 500:     }
+ 501:     nk_end(ctx);
+ 502:     // [[ANCHOR:UI_INSPECTOR_PANELS]]
+ 503: }
+ 504: 
+ 505: void ui_render(void) {
+ 506:     snk_render(sapp_width(), sapp_height());
+ 507: }
+
+============================================================
+FILE: src\render_passes.c
+============================================================
+   1: #include "render_passes.h"
+   2: #include "toon_vfx.h"
+   3: #include "sokol_glue.h"
+   4: #include "ui_panel.h"
+   5: #include <string.h>
+   6: #include <stdio.h>
+   7: #include <cglm/cglm.h>
+   8: 
+   9: static sg_vertex_layout_state make_sandbox_vlayout(void) {
+  10:     sg_vertex_layout_state l = {0};
+  11:     l.buffers[0].stride = sizeof(SandboxVertex);
+  12:     l.attrs[0] = (sg_vertex_attr_state){ .format = SG_VERTEXFORMAT_FLOAT3, .offset = offsetof(SandboxVertex, pos) };
+  13:     l.attrs[1] = (sg_vertex_attr_state){ .format = SG_VERTEXFORMAT_FLOAT3, .offset = offsetof(SandboxVertex, normal) };
+  14:     l.attrs[2] = (sg_vertex_attr_state){ .format = SG_VERTEXFORMAT_FLOAT2, .offset = offsetof(SandboxVertex, uv) };
+  15:     l.attrs[3] = (sg_vertex_attr_state){ .format = SG_VERTEXFORMAT_FLOAT4, .offset = offsetof(SandboxVertex, color) };
+  16:     return l;
+  17: }
+  18: 
+  19: static sg_pipeline build_shadow_pip(sg_shader shd, void* ud) {
+  20:     (void)ud;
+  21:     return sg_make_pipeline(&(sg_pipeline_desc){
+  22:         .shader = shd,
+  23:         .layout = make_sandbox_vlayout(),
+  24:         .index_type = SG_INDEXTYPE_UINT32,
+  25:         .cull_mode = SG_CULLMODE_FRONT,
+  26:         .depth = { .pixel_format = SG_PIXELFORMAT_DEPTH, .compare = SG_COMPAREFUNC_LESS_EQUAL, .write_enabled = true },
+  27:         .colors[0].pixel_format = SG_PIXELFORMAT_NONE,
+  28:         .sample_count = 1,
+  29:         .label = "shadow_depth_pip"
+  30:     });
+  31: }
+  32: 
+  33: static sg_pipeline build_toon_pip(sg_shader shd, void* ud) {
+  34:     (void)ud;
+  35:     return sg_make_pipeline(&(sg_pipeline_desc){
+  36:         .shader = shd,
+  37:         .layout = make_sandbox_vlayout(),
+  38:         .index_type = SG_INDEXTYPE_UINT32,
+  39:         .cull_mode = SG_CULLMODE_BACK,
+  40:         .colors[0].pixel_format = SG_PIXELFORMAT_RGBA8,
+  41:         .depth = { .pixel_format = SG_PIXELFORMAT_DEPTH, .compare = SG_COMPAREFUNC_LESS_EQUAL, .write_enabled = true },
+  42:         .sample_count = 1,
+  43:         .label = "toon_main_pip"
+  44:     });
+  45: }
+  46: 
+  47: static sg_pipeline build_hull_pip(sg_shader shd, void* ud) {
+  48:     (void)ud;
+  49:     return sg_make_pipeline(&(sg_pipeline_desc){
+  50:         .shader = shd,
+  51:         .layout = make_sandbox_vlayout(),
+  52:         .index_type = SG_INDEXTYPE_UINT32,
+  53:         .cull_mode = SG_CULLMODE_FRONT, /* Inverted-hull renders back-faces */
+  54:         .colors[0].pixel_format = SG_PIXELFORMAT_RGBA8,
+  55:         .depth = { .pixel_format = SG_PIXELFORMAT_DEPTH, .compare = SG_COMPAREFUNC_LESS_EQUAL, .write_enabled = true },
+  56:         .sample_count = 1,
+  57:         .label = "outline_hull_pip"
+  58:     });
+  59: }
+  60: static sg_pipeline build_aux_pip(sg_shader shd, void* ud) {
+  61:     (void)ud;
+  62:     return sg_make_pipeline(&(sg_pipeline_desc){
+  63:         .shader = shd, .layout = make_sandbox_vlayout(), .index_type = SG_INDEXTYPE_UINT32,
+  64:         .cull_mode = SG_CULLMODE_BACK,
+  65:         .colors[0].pixel_format = SG_PIXELFORMAT_RGBA16F,
+  66:         .depth = { .pixel_format = SG_PIXELFORMAT_DEPTH, .compare = SG_COMPAREFUNC_LESS_EQUAL, .write_enabled = true },
+  67:         .sample_count = 1,
+  68:         .label = "aux_gbuffer_pip"
+  69:     });
+  70: }
+  71: static sg_pipeline build_post_pip(sg_shader shd, void* ud) {
+  72:     (void)ud;
+  73:     return sg_make_pipeline(&(sg_pipeline_desc){ .shader = shd, .label = "post_composite_pip" });
+  74: }
+  75: static void create_screen_targets(SandboxRenderPasses* rp, int w, int h) {
+  76:     if (w < 1) w = 1; if (h < 1) h = 1;
+  77:     rp->rt_w = w; rp->rt_h = h;
+  78:     rp->aux_img   = sg_make_image(&(sg_image_desc){ .usage.color_attachment = true, .width = w, .height = h, .pixel_format = SG_PIXELFORMAT_RGBA16F });
+  79:     rp->aux_depth = sg_make_image(&(sg_image_desc){ .usage.depth_stencil_attachment = true, .width = w, .height = h, .pixel_format = SG_PIXELFORMAT_DEPTH });
+  80:     rp->aux_color_att_view = sg_make_view(&(sg_view_desc){ .color_attachment.image = rp->aux_img });
+  81:     rp->aux_depth_att_view = sg_make_view(&(sg_view_desc){ .depth_stencil_attachment.image = rp->aux_depth });
+  82:     rp->aux_tex_view       = sg_make_view(&(sg_view_desc){ .texture.image = rp->aux_img });
+  83:     rp->aux_att   = (sg_attachments){ .colors[0] = rp->aux_color_att_view, .depth_stencil = rp->aux_depth_att_view };
+  84:     rp->scene_color_img = sg_make_image(&(sg_image_desc){ .usage.color_attachment = true, .width = w, .height = h, .pixel_format = SG_PIXELFORMAT_RGBA8 });
+  85:     rp->scene_depth_img = sg_make_image(&(sg_image_desc){ .usage.depth_stencil_attachment = true, .width = w, .height = h, .pixel_format = SG_PIXELFORMAT_DEPTH });
+  86:     rp->scene_color_att_view = sg_make_view(&(sg_view_desc){ .color_attachment.image = rp->scene_color_img });
+  87:     rp->scene_depth_att_view = sg_make_view(&(sg_view_desc){ .depth_stencil_attachment.image = rp->scene_depth_img });
+  88:     rp->scene_color_tex_view = sg_make_view(&(sg_view_desc){ .texture.image = rp->scene_color_img });
+  89:     rp->scene_att = (sg_attachments){ .colors[0] = rp->scene_color_att_view, .depth_stencil = rp->scene_depth_att_view };
+  90: }
+  91: static sg_pipeline build_grass_pip(sg_shader shd, void* ud) {
+  92:     (void)ud;
+  93:     return sg_make_pipeline(&(sg_pipeline_desc){
+  94:         .shader = shd,
+  95:         .layout = make_sandbox_vlayout(),
+  96:         .index_type = SG_INDEXTYPE_UINT32,
+  97:         .cull_mode = SG_CULLMODE_NONE,
+  98:         .colors[0].pixel_format = SG_PIXELFORMAT_RGBA8,
+  99:         .depth = { .pixel_format = SG_PIXELFORMAT_DEPTH, .compare = SG_COMPAREFUNC_LESS_EQUAL, .write_enabled = true },
+ 100:         .sample_count = 1,
+ 101:         .label = "grass_field_pip"
+ 102:     });
+ 103: }
+ 104: 
+ 105: static void build_prop_uber(const UberUniforms* base, const SceneProp* p, UberUniforms* out) {
+ 106:     *out = *base;
+ 107:     mat4 m;
+ 108:     glm_mat4_identity(m);
+ 109:     glm_translate(m, (vec3){ p->pos[0], p->pos[1], p->pos[2] });
+ 110:     if (p->rot_y != 0.0f) glm_rotate_y(m, p->rot_y, m);
+ 111:     if (p->rot_x != 0.0f) glm_rotate_x(m, p->rot_x, m);
+ 112:     if (p->scale > 0.001f && p->scale != 1.0f) glm_scale_uni(m, p->scale);
+ 113:     memcpy(out->model, m, sizeof(mat4));
+ 114: }
+ 115: static sg_pipeline build_toon_ds_pip(sg_shader shd) {
+ 116:     return sg_make_pipeline(&(sg_pipeline_desc){
+ 117:         .shader = shd,
+ 118:         .layout = make_sandbox_vlayout(),
+ 119:         .index_type = SG_INDEXTYPE_UINT32,
+ 120:         .cull_mode = SG_CULLMODE_NONE,
+ 121:         .colors[0].pixel_format = SG_PIXELFORMAT_RGBA8,
+ 122:         .depth = { .pixel_format = SG_PIXELFORMAT_DEPTH, .compare = SG_COMPAREFUNC_LESS_EQUAL, .write_enabled = true },
+ 123:         .sample_count = 1,
+ 124:         .label = "toon_ds_pip"
+ 125:     });
+ 126: }
+ 127: 
+ 128: static void set_obj_wind_mat(UberUniforms* u, float sway, float flutter, float mat_kind) {
+ 129:     u->play[6][0] = sway;
+ 130:     u->play[6][1] = flutter;
+ 131:     u->play[6][2] = mat_kind;
+ 132:     u->play[6][3] = -1.0f; /* meadow ground plane Y */
+ 133: }
+ 134: 
+ 135: static void build_gltf_uber(const UberUniforms* base, const GltfProp* p, UberUniforms* out) {
+ 136:     *out = *base;
+ 137:     mat4 m;
+ 138:     glm_mat4_identity(m);
+ 139:     glm_translate(m, (vec3){ p->pos[0], p->pos[1], p->pos[2] });
+ 140:     if (p->rot_y != 0.0f) glm_rotate_y(m, p->rot_y, m);
+ 141:     if (p->rot_x != 0.0f) glm_rotate_x(m, p->rot_x, m);
+ 142:     if (p->scale > 0.001f && p->scale != 1.0f) glm_scale_uni(m, p->scale);
+ 143:     memcpy(out->model, m, sizeof(mat4));
+ 144:     set_obj_wind_mat(out, 0.0f, 0.0f, 0.0f);
+ 145: }
+ 146: // [[ANCHOR:EXTRA_PIP_BUILDERS]]
+ 147: 
+ 148: void passes_init(SandboxRenderPasses* rp, int fb_w, int fb_h) {
+ 149:     memset(rp, 0, sizeof(*rp));
+ 150:     (void)fb_w; (void)fb_h;
+ 151: 
+ 152:     rp->shadow_depth_img = sg_make_image(&(sg_image_desc){
+ 153:         .usage.depth_stencil_attachment = true,
+ 154:         .width = SHADOW_MAP_SIZE, .height = SHADOW_MAP_SIZE,
+ 155:         .pixel_format = SG_PIXELFORMAT_DEPTH,
+ 156:         .label = "shadow_map_depth"
+ 157:     });
+ 158:     rp->shadow_depth_att_view = sg_make_view(&(sg_view_desc){ .depth_stencil_attachment.image = rp->shadow_depth_img });
+ 159:     rp->shadow_depth_tex_view = sg_make_view(&(sg_view_desc){ .texture.image = rp->shadow_depth_img });
+ 160:     rp->shadow_att = (sg_attachments){ .depth_stencil = rp->shadow_depth_att_view };
+ 161:     rp->shadow_action = (sg_pass_action){
+ 162:         .depth = { .load_action = SG_LOADACTION_CLEAR, .clear_value = 1.0f }
+ 163:     };
+ 164: 
+ 165:     hotreload_init_program(&rp->shadow_prog, "shadow_depth", "shaders/shadow_depth.vert", "shaders/shadow_depth.frag", build_shadow_pip, NULL);
+ 166:     hotreload_init_program(&rp->toon_prog,   "toon_main",    "shaders/toon_main.vert",    "shaders/toon_main.frag",    build_toon_pip,   NULL);
+ 167:     hotreload_init_program(&rp->hull_prog, "outline_hull", "shaders/outline_hull.vert", "shaders/outline_hull.frag", build_hull_pip, NULL);
+ 168:     create_screen_targets(rp, fb_w, fb_h);
+ 169:     hotreload_init_program(&rp->aux_prog,  "aux_gbuffer",    "shaders/aux_gbuffer.vert",    "shaders/aux_gbuffer.frag",    build_aux_pip,  NULL);
+ 170:     hotreload_init_program(&rp->post_prog, "post_composite", "shaders/post_composite.vert", "shaders/post_composite.frag", build_post_pip, NULL);
+ 171:     hotreload_init_program(&rp->grass_prog, "grass_field", "shaders/grass_field.vert", "shaders/grass_field.frag", build_grass_pip, NULL);
+ 172:     if (rp->toon_prog.shader.id != SG_INVALID_ID) rp->toon_ds_pip = build_toon_ds_pip(rp->toon_prog.shader);
+ 173:     toon_vfx_init();
+ 174:     // [[ANCHOR:PASSES_INIT_EXTRA]]
+ 175: }
+ 176: 
+ 177: void passes_resize(SandboxRenderPasses* rp, int fb_w, int fb_h) {
+ 178:     if (fb_w <= 0 || fb_h <= 0) return;
+ 179:     if (rp->rt_w == fb_w && rp->rt_h == fb_h && rp->scene_att.colors[0].id != 0) return;
+ 180:     if (rp->aux_color_att_view.id != 0)   sg_destroy_view(rp->aux_color_att_view);
+ 181:     if (rp->aux_depth_att_view.id != 0)   sg_destroy_view(rp->aux_depth_att_view);
+ 182:     if (rp->aux_tex_view.id != 0)         sg_destroy_view(rp->aux_tex_view);
+ 183:     if (rp->aux_img.id != 0)              sg_destroy_image(rp->aux_img);
+ 184:     if (rp->aux_depth.id != 0)            sg_destroy_image(rp->aux_depth);
+ 185:     if (rp->scene_color_att_view.id != 0) sg_destroy_view(rp->scene_color_att_view);
+ 186:     if (rp->scene_depth_att_view.id != 0) sg_destroy_view(rp->scene_depth_att_view);
+ 187:     if (rp->scene_color_tex_view.id != 0) sg_destroy_view(rp->scene_color_tex_view);
+ 188:     if (rp->scene_color_img.id != 0)      sg_destroy_image(rp->scene_color_img);
+ 189:     if (rp->scene_depth_img.id != 0)      sg_destroy_image(rp->scene_depth_img);
+ 190:     create_screen_targets(rp, fb_w, fb_h);
+ 191:     // [[ANCHOR:PASSES_RESIZE_EXTRA]]
+ 192: }
+ 193: 
+ 194: void passes_poll_hotreload(SandboxRenderPasses* rp, bool force) {
+ 195:     hotreload_poll_and_swap(&rp->shadow_prog, force);
+ 196:     bool toon_swapped = hotreload_poll_and_swap(&rp->toon_prog, force);
+ 197:     if ((toon_swapped || rp->toon_ds_pip.id == SG_INVALID_ID) && rp->toon_prog.shader.id != SG_INVALID_ID) {
+ 198:         if (rp->toon_ds_pip.id != SG_INVALID_ID) sg_destroy_pipeline(rp->toon_ds_pip);
+ 199:         rp->toon_ds_pip = build_toon_ds_pip(rp->toon_prog.shader);
+ 200:     }
+ 201:     hotreload_poll_and_swap(&rp->aux_prog, force);
+ 202:     hotreload_poll_and_swap(&rp->post_prog, force);
+ 203:     hotreload_poll_and_swap(&rp->hull_prog, force);
+ 204:     hotreload_poll_and_swap(&rp->grass_prog, force);
+ 205:     toon_vfx_poll_hotreload(force);
+ 206:     // [[ANCHOR:PASSES_POLL_EXTRA]]
+ 207: }
+ 208: 
+ 209: static void draw_mesh(const SandboxMesh* m, sg_bindings* bind) {
+ 210:     if (!m || !m->valid) return;
+ 211:     bind->vertex_buffers[0] = m->vbuf;
+ 212:     bind->index_buffer = m->ibuf;
+ 213:     sg_apply_bindings(bind);
+ 214:     sg_draw(0, m->index_count, 1);
+ 215: }
+ 216: 
+ 217: void passes_execute(SandboxRenderPasses* rp, const UberUniforms* uber,
+ 218:                     const SceneProp* props, int prop_count,
+ 219:                     const GltfProp* gltf_props, int gltf_count,
+ 220:                     const SandboxMesh* ground, const SandboxMesh* grass,
+ 221:                     const SandboxAssets* assets, const sg_sampler samplers[SMP_SLOT_COUNT]) {
+ 222:     UberUniforms ground_uber = *uber;
+ 223:     set_obj_wind_mat(&ground_uber, 0.0f, 0.0f, -1.0f);
+ 224:     sg_range ground_range = { .ptr = &ground_uber, .size = sizeof(ground_uber) };
+ 225:     sg_range u_range      = { .ptr = uber, .size = sizeof(*uber) };
+ 226:     UberUniforms obj_uber;
+ 227:     sg_range obj_range    = { .ptr = &obj_uber, .size = sizeof(obj_uber) };
+ 228: 
+ 229:     /* PASS 2: Offscreen Directional Shadow Pass (wind-synced alpha-cutout leaves) -> Slot 4 */
+ 230:     if (rp->shadow_prog.pipeline.id != SG_INVALID_ID) {
+ 231:         sg_begin_pass(&(sg_pass){ .action = rp->shadow_action, .attachments = rp->shadow_att, .label = "shadow_pass" });
+ 232:         sg_apply_pipeline(rp->shadow_prog.pipeline);
+ 233:         sg_bindings sbind = {0};
+ 234:         sbind.views[TEX_SLOT_ALBEDO] = assets->albedo_view;
+ 235:         sbind.samplers[SMP_SLOT_LINEAR_REPEAT] = samplers[SMP_SLOT_LINEAR_REPEAT];
+ 236:         for (int i = 0; i < prop_count; ++i) {
+ 237:             build_prop_uber(uber, &props[i], &obj_uber);
+ 238:             set_obj_wind_mat(&obj_uber, 0.0f, 0.0f, 0.0f);
+ 239:             sg_apply_uniforms(UB_SLOT_UBER, &obj_range);
+ 240:             draw_mesh(props[i].mesh, &sbind);
+ 241:         }
+ 242:         for (int i = 0; i < gltf_count; ++i) {
+ 243:             if (!gltf_props[i].model || !gltf_props[i].model->valid) continue;
+ 244:             build_gltf_uber(uber, &gltf_props[i], &obj_uber);
+ 245:             for (int s = 0; s < gltf_props[i].model->submesh_count; ++s) {
+ 246:                 const GltfSubmesh* sm = &gltf_props[i].model->submeshes[s];
+ 247:                 float ww = gltf_props[i].wind_weight;
+ 248:                 bool is_leaf = sm->is_foliage;
+ 249:                 set_obj_wind_mat(&obj_uber, 0.0f, is_leaf ? ww : 0.0f, is_leaf ? 1.0f : 0.0f);
+ 250:                 sg_apply_uniforms(UB_SLOT_UBER, &obj_range);
+ 251:                 sbind.views[TEX_SLOT_ALBEDO] = sm->albedo_view;
+ 252:                 draw_mesh(&sm->mesh, &sbind);
+ 253:             }
+ 254:         }
+ 255:         sbind.views[TEX_SLOT_ALBEDO] = assets->albedo_view;
+ 256:         sg_apply_uniforms(UB_SLOT_UBER, &ground_range);
+ 257:         draw_mesh(ground, &sbind);
+ 258:         sg_end_pass();
+ 259:     }
+ 260: 
+ 261:     /* PASS 3: Offscreen Aux G-Buffer (Wind-Synced View Normals + Linear Depth -> Slot 5) */
+ 262:     if (rp->aux_prog.pipeline.id != SG_INVALID_ID) {
+ 263:         sg_pass_action aux_act = {
+ 264:             .colors[0] = { .load_action = SG_LOADACTION_CLEAR, .clear_value = {0.5f, 0.5f, 1.0f, 100.0f} },
+ 265:             .depth = { .load_action = SG_LOADACTION_CLEAR, .clear_value = 1.0f }
+ 266:         };
+ 267:         sg_begin_pass(&(sg_pass){ .action = aux_act, .attachments = rp->aux_att, .label = "aux_gbuffer_pass" });
+ 268:         sg_apply_pipeline(rp->aux_prog.pipeline);
+ 269:         sg_bindings abind = {0};
+ 270:         for (int i = 0; i < prop_count; ++i) {
+ 271:             build_prop_uber(uber, &props[i], &obj_uber);
+ 272:             set_obj_wind_mat(&obj_uber, 0.0f, 0.0f, 0.0f);
+ 273:             sg_apply_uniforms(UB_SLOT_UBER, &obj_range);
+ 274:             draw_mesh(props[i].mesh, &abind);
+ 275:         }
+ 276:         for (int i = 0; i < gltf_count; ++i) {
+ 277:             if (!gltf_props[i].model || !gltf_props[i].model->valid) continue;
+ 278:             build_gltf_uber(uber, &gltf_props[i], &obj_uber);
+ 279:             for (int s = 0; s < gltf_props[i].model->submesh_count; ++s) {
+ 280:                 const GltfSubmesh* sm = &gltf_props[i].model->submeshes[s];
+ 281:                 if (sm->alpha_mask) continue;
+ 282:                 float ww = gltf_props[i].wind_weight;
+ 283:                 set_obj_wind_mat(&obj_uber, 0.0f, 0.0f, 0.0f);
+ 284:                 sg_apply_uniforms(UB_SLOT_UBER, &obj_range);
+ 285:                 draw_mesh(&sm->mesh, &abind);
+ 286:             }
+ 287:         }
+ 288:         sg_apply_uniforms(UB_SLOT_UBER, &ground_range);
+ 289:         draw_mesh(ground, &abind);
+ 290:         sg_end_pass();
+ 291:     }
+ 292: 
+ 293:     /* PASS 4: Main Toon Pass (Alpha=0 clear so Post-Process paints procedural anime sky cleanly) */
+ 294:     sg_pass_action main_act = {
+ 295:         .colors[0] = { .load_action = SG_LOADACTION_CLEAR, .clear_value = { 0.0f, 0.0f, 0.0f, 0.0f } },
+ 296:         .depth = { .load_action = SG_LOADACTION_CLEAR, .clear_value = 1.0f }
+ 297:     };
+ 298:     sg_begin_pass(&(sg_pass){ .action = main_act, .attachments = rp->scene_att, .label = "main_toon_pass" });
+ 299: 
+ 300:     if (rp->toon_prog.pipeline.id != SG_INVALID_ID) {
+ 301:         sg_bindings bind = {0};
+ 302:         bind.views[TEX_SLOT_ALBEDO]        = assets->albedo_view;
+ 303:         bind.views[TEX_SLOT_TOON_RAMP]     = assets->ramp_views[assets->active_ramp];
+ 304:         bind.views[TEX_SLOT_MATERIAL_MASK] = assets->mask_view;
+ 305:         bind.views[TEX_SLOT_VFX_NOISE]     = assets->noise_view;
+ 306:         bind.views[TEX_SLOT_SHADOW_MAP]    = rp->shadow_depth_tex_view;
+ 307:         for (int s = 0; s < SMP_SLOT_COUNT; ++s) bind.samplers[s] = samplers[s];
+ 308: 
+ 309:         /* Ground meadow + solid primitives + solid trunks/rocks */
+ 310:         sg_apply_pipeline(rp->toon_prog.pipeline);
+ 311:         sg_apply_uniforms(UB_SLOT_UBER, &ground_range);
+ 312:         draw_mesh(ground, &bind);
+ 313:         for (int i = 0; i < prop_count; ++i) {
+ 314:             build_prop_uber(uber, &props[i], &obj_uber);
+ 315:             set_obj_wind_mat(&obj_uber, 0.0f, 0.0f, 0.0f);
+ 316:             sg_apply_uniforms(UB_SLOT_UBER, &obj_range);
+ 317:             draw_mesh(props[i].mesh, &bind);
+ 318:         }
+ 319:         for (int i = 0; i < gltf_count; ++i) {
+ 320:             if (!gltf_props[i].model || !gltf_props[i].model->valid) continue;
+ 321:             build_gltf_uber(uber, &gltf_props[i], &obj_uber);
+ 322:             float ww = gltf_props[i].wind_weight;
+ 323:             for (int s = 0; s < gltf_props[i].model->submesh_count; ++s) {
+ 324:                 const GltfSubmesh* sm = &gltf_props[i].model->submeshes[s];
+ 325:                 if (sm->double_sided) continue;
+ 326:                 bool is_fol = sm->is_foliage;
+ 327:                 set_obj_wind_mat(&obj_uber, 0.0f, is_fol ? ww : 0.0f, is_fol ? 1.0f : 0.0f);
+ 328:                 sg_apply_uniforms(UB_SLOT_UBER, &obj_range);
+ 329:                 bind.views[TEX_SLOT_ALBEDO] = sm->albedo_view;
+ 330:                 draw_mesh(&sm->mesh, &bind);
+ 331:             }
+ 332:         }
+ 333: 
+ 334:         /* Double-sided foliage canopies, bushes, wildflowers, ferns & mushrooms */
+ 335:         if (gltf_count > 0 && rp->toon_ds_pip.id != SG_INVALID_ID) {
+ 336:             sg_apply_pipeline(rp->toon_ds_pip);
+ 337:             for (int i = 0; i < gltf_count; ++i) {
+ 338:                 if (!gltf_props[i].model || !gltf_props[i].model->valid) continue;
+ 339:                 build_gltf_uber(uber, &gltf_props[i], &obj_uber);
+ 340:                 for (int s = 0; s < gltf_props[i].model->submesh_count; ++s) {
+ 341:                     const GltfSubmesh* sm = &gltf_props[i].model->submeshes[s];
+ 342:                     if (!sm->double_sided) continue;
+ 343:                     float ww = gltf_props[i].wind_weight;
+ 344:                     bool is_foliage = sm->is_foliage;
+ 345:                     set_obj_wind_mat(&obj_uber, 0.0f, is_foliage ? ww : 0.0f, is_foliage ? 1.0f : 0.0f);
+ 346:                     sg_apply_uniforms(UB_SLOT_UBER, &obj_range);
+ 347:                     bind.views[TEX_SLOT_ALBEDO] = sm->albedo_view;
+ 348:                     draw_mesh(&sm->mesh, &bind);
+ 349:                 }
+ 350:             }
+ 351:         }
+ 352:     }
+ 353: 
+ 354:     /* Stylized Wind-Animated Grass Field */
+ 355:     if (grass && grass->valid && uber->play[5][2] > 0.5f && rp->grass_prog.pipeline.id != SG_INVALID_ID) {
+ 356:         sg_apply_pipeline(rp->grass_prog.pipeline);
+ 357:         sg_apply_uniforms(UB_SLOT_UBER, &u_range);
+ 358:         sg_bindings gbind = {0};
+ 359:         gbind.views[TEX_SLOT_TOON_RAMP]  = assets->ramp_views[assets->active_ramp];
+ 360:         gbind.views[TEX_SLOT_VFX_NOISE]  = assets->noise_view;
+ 361:         gbind.views[TEX_SLOT_SHADOW_MAP] = rp->shadow_depth_tex_view;
+ 362:         gbind.samplers[SMP_SLOT_LINEAR_REPEAT] = samplers[SMP_SLOT_LINEAR_REPEAT];
+ 363:         gbind.samplers[SMP_SLOT_LINEAR_CLAMP]  = samplers[SMP_SLOT_LINEAR_CLAMP];
+ 364:         gbind.samplers[SMP_SLOT_NEAREST_CLAMP] = samplers[SMP_SLOT_NEAREST_CLAMP];
+ 365:         draw_mesh(grass, &gbind);
+ 366:     }
+ 367: 
+ 368:     /* Inverted-Hull Outlines on Primitives & Swaying Tree Trunks/Rocks */
+ 369:     int omode = (int)(uber->outline_params[2] + 0.5f);
+ 370:     if ((omode == OUTLINE_MODE_INVERTED_HULL || omode == OUTLINE_MODE_BOTH) && rp->hull_prog.pipeline.id != SG_INVALID_ID) {
+ 371:         sg_apply_pipeline(rp->hull_prog.pipeline);
+ 372:         sg_bindings hbind = {0};
+ 373:         for (int i = 0; i < prop_count; ++i) {
+ 374:             build_prop_uber(uber, &props[i], &obj_uber);
+ 375:             set_obj_wind_mat(&obj_uber, 0.0f, 0.0f, 0.0f);
+ 376:             sg_apply_uniforms(UB_SLOT_UBER, &obj_range);
+ 377:             draw_mesh(props[i].mesh, &hbind);
+ 378:         }
+ 379:         for (int i = 0; i < gltf_count; ++i) {
+ 380:             if (!gltf_props[i].model || !gltf_props[i].model->valid) continue;
+ 381:             build_gltf_uber(uber, &gltf_props[i], &obj_uber);
+ 382:             float ww = gltf_props[i].wind_weight;
+ 383:             set_obj_wind_mat(&obj_uber, 0.0f, 0.0f, 0.0f);
+ 384:             sg_apply_uniforms(UB_SLOT_UBER, &obj_range);
+ 385:             for (int s = 0; s < gltf_props[i].model->submesh_count; ++s) {
+ 386:                 const GltfSubmesh* sm = &gltf_props[i].model->submeshes[s];
+ 387:                 if (sm->alpha_mask || sm->double_sided) continue;
+ 388:                 draw_mesh(&sm->mesh, &hbind);
+ 389:             }
+ 390:         }
+ 391:     }
+ 392: 
+ 393:     /* Roaming 3D Fireflies (additive RGB, preserves sky alpha) */
+ 394:     if (rp->external_vfx && uber->play[0][2] > 0.5f) {
+ 395:         vfx_draw_3d(rp->external_vfx, uber, assets, samplers);
+ 396:     }
+ 397:     toon_vfx_draw(uber);
+ 398:     // [[ANCHOR:VFX_3D_DRAW_HOOK]]
+ 399:     sg_end_pass();
+ 400: 
+ 401:     /* PASS 5: Post-Process (Procedural Anime Sky + Bloom + Filmic Grading + UI -> Swapchain) */
+ 402:     sg_pass_action sw_act = { .colors[0] = { .load_action = SG_LOADACTION_CLEAR, .clear_value = { 0.08f, 0.12f, 0.22f, 1.0f } } };
+ 403:     sg_swapchain sw = sglue_swapchain();
+ 404:     if (sw.width <= 0 || sw.height <= 0) { return; }
+ 405:     sg_begin_pass(&(sg_pass){ .action = sw_act, .swapchain = sw, .label = "post_swapchain_pass" });
+ 406:     if (rp->post_prog.pipeline.id != SG_INVALID_ID) {
+ 407:         sg_apply_pipeline(rp->post_prog.pipeline);
+ 408:         sg_apply_uniforms(UB_SLOT_UBER, &u_range);
+ 409:         sg_bindings pbind = {0};
+ 410:         pbind.views[0] = rp->scene_color_tex_view;
+ 411:         pbind.views[TEX_SLOT_SCENE_AUX] = rp->aux_tex_view;
+ 412:         pbind.views[TEX_SLOT_COMPUTE_IMG] = rp->external_compute_tex_view;
+ 413:         pbind.samplers[SMP_SLOT_LINEAR_CLAMP] = samplers[SMP_SLOT_LINEAR_CLAMP];
+ 414:         sg_apply_bindings(&pbind);
+ 415:         sg_draw(0, 3, 1);
+ 416:     }
+ 417:     ui_render();
+ 418:     sg_end_pass();
+ 419: }
+ 420: 
+ 421: void passes_destroy(SandboxRenderPasses* rp) {
+ 422:     hotreload_destroy(&rp->shadow_prog);
+ 423:     hotreload_destroy(&rp->toon_prog);
+ 424:     sg_destroy_view(rp->shadow_depth_att_view); sg_destroy_view(rp->shadow_depth_tex_view);
+ 425:     sg_destroy_image(rp->shadow_depth_img);
+ 426:     hotreload_destroy(&rp->hull_prog);
+ 427:     hotreload_destroy(&rp->grass_prog);
+ 428:     toon_vfx_destroy();
+ 429:     // [[ANCHOR:PASSES_DESTROY_EXTRA]]
+ 430: }
+
+============================================================
+FILE: src\toon_vfx.h
+============================================================
+   1: #pragma once
+   2: #include <stdbool.h>
+   3: #include "sandbox_types.h"
+   4: 
+   5: typedef enum {
+   6:     TOON_VFX_NONE = 0,
+   7:     TOON_VFX_ANTICIPATION_SMALL,
+   8:     TOON_VFX_ANTICIPATION_LARGE,
+   9:     TOON_VFX_MUZZLE_FLASH,
+  10:     TOON_VFX_GROUND_SHOCKWAVE,
+  11:     TOON_VFX_AIR_SHOCKWAVE,
+  12:     TOON_VFX_SPARKLING_STARS,
+  13:     TOON_VFX_GROUND_EXPLOSION_SMALL,
+  14:     TOON_VFX_GROUND_EXPLOSION_LARGE,
+  15:     TOON_VFX_AIR_EXPLOSION_SMALL,
+  16:     TOON_VFX_AIR_EXPLOSION_LARGE,
+  17:     TOON_VFX_COUNT
+  18: } ToonVfxId;
+  19: 
+  20: typedef struct {
+  21:     float scale;
+  22:     float speed;
+  23:     float anticipation_mult;
+  24:     float billow_amp;
+  25:     float glow_intensity;
+  26:     float smoke_underglow;
+  27:     float air_height;
+  28:     float color_core[3];
+  29:     float color_flame[3];
+  30: } ToonVfxParams;
+  31: 
+  32: void toon_vfx_init(void);
+  33: void toon_vfx_poll_hotreload(bool force);
+  34: void toon_vfx_update(float dt);
+  35: void toon_vfx_draw(const UberUniforms* uber);
+  36: void toon_vfx_destroy(void);
+  37: 
+  38: ToonVfxParams* toon_vfx_get_params(void);
+  39: void toon_vfx_reset_params(void);
+  40: void toon_vfx_trigger(ToonVfxId id, float x, float y, float z, float scale);
+  41: void toon_vfx_clear(void);
+  42: int  toon_vfx_active_count(void);
+
+============================================================
+FILE: src\toon_vfx.c
+============================================================
+   1: #include "toon_vfx.h"
+   2: #include "sokol_gfx.h"
+   3: #include "mesh_primitives.h"
+   4: #include "shader_hotreload.h"
+   5: #include <cglm/cglm.h>
+   6: #include <stdlib.h>
+   7: #include <string.h>
+   8: #include <math.h>
+   9: 
+  10: #define TOON_VFX_MAX_INSTANCES 320
+  11: 
+  12: typedef enum {
+  13:     VFX_GEO_BILLBOARD = 0,
+  14:     VFX_GEO_GROUND_QUAD,
+  15:     VFX_GEO_MUZZLE,
+  16:     VFX_GEO_SPHERE
+  17: } VfxGeoKind;
+  18: 
+  19: typedef enum {
+  20:     VFX_BLEND_ADDITIVE = 0,
+  21:     VFX_BLEND_SOLID_CEL,
+  22:     VFX_BLEND_ALPHA_DECAL
+  23: } VfxBlendMode;
+  24: 
+  25: typedef struct {
+  26:     bool active;
+  27:     int  shader_kind;   /* 1=AnticS, 2=AnticL, 3=Muzzle, 4=GndShock, 5=AirDome, 6=Star/Spark,
+  28:                            7=AirRing, 8=Fireball, 9=SmokePlume, 10=GroundScorch, 11=Debris, 12=AirStarburst */
+  29:     VfxGeoKind   geo;
+  30:     VfxBlendMode blend;
+  31:     float pos[3];
+  32:     float vel[3];
+  33:     float rot[3];
+  34:     float spin[3];
+  35:     float scale_start;
+  36:     float scale_end;
+  37:     float age;
+  38:     float duration;
+  39:     float delay;
+  40:     float seed;
+  41:     float gravity;
+  42:     float drag;
+  43:     float ground_y;
+  44:     float color_a[3];
+  45:     float color_b[3];
+  46:     float intensity;
+  47:     float extra_w;      /* Billboard spin OR 3D vertex displacement amplitude */
+  48: } ToonVfxInst;
+  49: 
+  50: static struct {
+  51:     bool initialized;
+  52:     HotShaderProgram prog;
+  53:     sg_pipeline solid_pip;
+  54:     sg_pipeline alpha_pip;
+  55:     SandboxMesh quad_mesh;
+  56:     SandboxMesh ground_quad_mesh;
+  57:     SandboxMesh muzzle_mesh;
+  58:     SandboxMesh sphere_mesh;
+  59:     ToonVfxInst pool[TOON_VFX_MAX_INSTANCES];
+  60:     ToonVfxParams params;
+  61:     uint32_t rng;
+  62: } g_vfx = { .rng = 0x9E3779B9u };
+  63: 
+  64: static float vfx_rand01(void) {
+  65:     g_vfx.rng = g_vfx.rng * 1664525u + 1013904223u;
+  66:     return (float)((g_vfx.rng >> 8) & 0x00FFFFFFu) / 16777216.0f;
+  67: }
+  68: 
+  69: static float vfx_rand_range(float lo, float hi) {
+  70:     return lo + (hi - lo) * vfx_rand01();
+  71: }
+  72: 
+  73: static void vfx_rand_unit_sphere(float out[3]) {
+  74:     float z = vfx_rand_range(-1.0f, 1.0f);
+  75:     float a = vfx_rand01() * 6.2831853f;
+  76:     float r = sqrtf(fmaxf(0.0f, 1.0f - z * z));
+  77:     out[0] = r * cosf(a);
+  78:     out[1] = z;
+  79:     out[2] = r * sinf(a);
+  80: }
+  81: 
+  82: static void set_rgb(float dst[3], float r, float g, float b) {
+  83:     dst[0] = r; dst[1] = g; dst[2] = b;
+  84: }
+  85: 
+  86: static void copy_rgb(float dst[3], const float src[3], float mul) {
+  87:     dst[0] = src[0] * mul; dst[1] = src[1] * mul; dst[2] = src[2] * mul;
+  88: }
+  89: 
+  90: void toon_vfx_reset_params(void) {
+  91:     g_vfx.params.scale             = 1.0f;
+  92:     g_vfx.params.speed             = 1.0f;
+  93:     g_vfx.params.anticipation_mult = 1.0f;
+  94:     g_vfx.params.billow_amp        = 1.0f;
+  95:     g_vfx.params.glow_intensity    = 1.0f;
+  96:     g_vfx.params.smoke_underglow   = 1.0f;
+  97:     g_vfx.params.air_height        = 1.15f;
+  98:     set_rgb(g_vfx.params.color_core,  1.00f, 0.94f, 0.42f);
+  99:     set_rgb(g_vfx.params.color_flame, 0.98f, 0.30f, 0.08f);
+ 100: }
+ 101: 
+ 102: ToonVfxParams* toon_vfx_get_params(void) {
+ 103:     if (g_vfx.params.scale <= 0.001f) {
+ 104:         toon_vfx_reset_params();
+ 105:     }
+ 106:     return &g_vfx.params;
+ 107: }
+ 108: 
+ 109: static SandboxMesh upload_vfx_mesh(const SandboxVertex* verts, int vcount, const uint32_t* idx, int icount) {
+ 110:     SandboxMesh m = {0};
+ 111:     m.vbuf = sg_make_buffer(&(sg_buffer_desc){
+ 112:         .usage.vertex_buffer = true,
+ 113:         .data = { .ptr = verts, .size = (size_t)vcount * sizeof(SandboxVertex) },
+ 114:         .label = "toon_vfx_vbuf"
+ 115:     });
+ 116:     m.ibuf = sg_make_buffer(&(sg_buffer_desc){
+ 117:         .usage.index_buffer = true,
+ 118:         .data = { .ptr = idx, .size = (size_t)icount * sizeof(uint32_t) },
+ 119:         .label = "toon_vfx_ibuf"
+ 120:     });
+ 121:     m.index_count = icount;
+ 122:     m.valid = (m.vbuf.id != SG_INVALID_ID && m.ibuf.id != SG_INVALID_ID);
+ 123:     return m;
+ 124: }
+ 125: 
+ 126: static SandboxMesh make_unit_quad_xy(void) {
+ 127:     SandboxVertex v[4] = {
+ 128:         { .pos = {-1,-1, 0}, .normal = {0,0,1}, .uv = {0,0}, .color = {1,1,1,1} },
+ 129:         { .pos = { 1,-1, 0}, .normal = {0,0,1}, .uv = {1,0}, .color = {1,1,1,1} },
+ 130:         { .pos = { 1, 1, 0}, .normal = {0,0,1}, .uv = {1,1}, .color = {1,1,1,1} },
+ 131:         { .pos = {-1, 1, 0}, .normal = {0,0,1}, .uv = {0,1}, .color = {1,1,1,1} }
+ 132:     };
+ 133:     uint32_t idx[6] = { 0, 2, 1, 0, 3, 2 };
+ 134:     return upload_vfx_mesh(v, 4, idx, 6);
+ 135: }
+ 136: 
+ 137: static SandboxMesh make_unit_quad_xz(void) {
+ 138:     SandboxVertex v[4] = {
+ 139:         { .pos = {-1, 0,-1}, .normal = {0,1,0}, .uv = {0,0}, .color = {1,1,1,1} },
+ 140:         { .pos = { 1, 0,-1}, .normal = {0,1,0}, .uv = {1,0}, .color = {1,1,1,1} },
+ 141:         { .pos = { 1, 0, 1}, .normal = {0,1,0}, .uv = {1,1}, .color = {1,1,1,1} },
+ 142:         { .pos = {-1, 0, 1}, .normal = {0,1,0}, .uv = {0,1}, .color = {1,1,1,1} }
+ 143:     };
+ 144:     uint32_t idx[6] = { 0, 2, 1, 0, 3, 2 };
+ 145:     return upload_vfx_mesh(v, 4, idx, 6);
+ 146: }
+ 147: 
+ 148: static SandboxMesh make_muzzle_mesh(void) {
+ 149:     SandboxVertex verts[16];
+ 150:     uint32_t idx[24];
+ 151:     int vc = 0, ic = 0;
+ 152: 
+ 153:     for (int p = 0; p < 3; ++p) {
+ 154:         float a  = (float)p * 1.04719755f;
+ 155:         float ca = cosf(a), sa = sinf(a);
+ 156:         float w  = 0.58f, len = 1.65f;
+ 157:         uint32_t base = (uint32_t)vc;
+ 158:         float ly[4] = { -w,  w,  w, -w };
+ 159:         float lz[4] = { 0.0f, 0.0f, len, len };
+ 160:         float lu[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
+ 161:         float lv[4] = { 0.0f, 1.0f, 1.0f, 0.0f };
+ 162:         for (int k = 0; k < 4; ++k) {
+ 163:             verts[vc].pos[0]    = ca * ly[k];
+ 164:             verts[vc].pos[1]    = sa * ly[k];
+ 165:             verts[vc].pos[2]    = lz[k];
+ 166:             verts[vc].normal[0] = -sa; verts[vc].normal[1] = ca; verts[vc].normal[2] = 0.0f;
+ 167:             verts[vc].uv[0]     = lu[k]; verts[vc].uv[1] = lv[k];
+ 168:             verts[vc].color[0]  = 1.0f; verts[vc].color[1] = (float)p * 0.33f; verts[vc].color[2] = 0.0f; verts[vc].color[3] = 1.0f;
+ 169:             vc++;
+ 170:         }
+ 171:         idx[ic++] = base + 0; idx[ic++] = base + 2; idx[ic++] = base + 1;
+ 172:         idx[ic++] = base + 0; idx[ic++] = base + 3; idx[ic++] = base + 2;
+ 173:     }
+ 174: 
+ 175:     uint32_t base = (uint32_t)vc;
+ 176:     float r = 0.72f;
+ 177:     float px[4] = { -r,  r,  r, -r };
+ 178:     float py[4] = { -r, -r,  r,  r };
+ 179:     float pu[4] = {  0,  1,  1,  0 };
+ 180:     float pv[4] = {  0,  0,  1,  1 };
+ 181:     for (int k = 0; k < 4; ++k) {
+ 182:         verts[vc].pos[0]    = px[k]; verts[vc].pos[1] = py[k]; verts[vc].pos[2] = 0.10f;
+ 183:         verts[vc].normal[0] = 0; verts[vc].normal[1] = 0; verts[vc].normal[2] = 1;
+ 184:         verts[vc].uv[0]     = pu[k]; verts[vc].uv[1] = pv[k];
+ 185:         verts[vc].color[0]  = 0.0f; verts[vc].color[1] = 0.0f; verts[vc].color[2] = 0.0f; verts[vc].color[3] = 1.0f;
+ 186:         vc++;
+ 187:     }
+ 188:     idx[ic++] = base + 0; idx[ic++] = base + 2; idx[ic++] = base + 1;
+ 189:     idx[ic++] = base + 0; idx[ic++] = base + 3; idx[ic++] = base + 2;
+ 190:     return upload_vfx_mesh(verts, vc, idx, ic);
+ 191: }
+ 192: 
+ 193: static sg_vertex_layout_state make_vfx_vlayout(void) {
+ 194:     sg_vertex_layout_state l = {0};
+ 195:     l.buffers[0].stride = sizeof(SandboxVertex);
+ 196:     l.attrs[0] = (sg_vertex_attr_state){ .format = SG_VERTEXFORMAT_FLOAT3, .offset = offsetof(SandboxVertex, pos) };
+ 197:     l.attrs[1] = (sg_vertex_attr_state){ .format = SG_VERTEXFORMAT_FLOAT3, .offset = offsetof(SandboxVertex, normal) };
+ 198:     l.attrs[2] = (sg_vertex_attr_state){ .format = SG_VERTEXFORMAT_FLOAT2, .offset = offsetof(SandboxVertex, uv) };
+ 199:     l.attrs[3] = (sg_vertex_attr_state){ .format = SG_VERTEXFORMAT_FLOAT4, .offset = offsetof(SandboxVertex, color) };
+ 200:     return l;
+ 201: }
+ 202: 
+ 203: static sg_pipeline build_toon_vfx_pip(sg_shader shd, void* ud) {
+ 204:     (void)ud;
+ 205:     return sg_make_pipeline(&(sg_pipeline_desc){
+ 206:         .shader = shd,
+ 207:         .layout = make_vfx_vlayout(),
+ 208:         .index_type = SG_INDEXTYPE_UINT32,
+ 209:         .cull_mode = SG_CULLMODE_NONE,
+ 210:         .colors[0] = {
+ 211:             .pixel_format = SG_PIXELFORMAT_RGBA8,
+ 212:             .blend = {
+ 213:                 .enabled = true,
+ 214:                 .src_factor_rgb   = SG_BLENDFACTOR_SRC_ALPHA,
+ 215:                 .dst_factor_rgb   = SG_BLENDFACTOR_ONE,
+ 216:                 .src_factor_alpha = SG_BLENDFACTOR_ZERO,
+ 217:                 .dst_factor_alpha = SG_BLENDFACTOR_ONE
+ 218:             }
+ 219:         },
+ 220:         .depth = {
+ 221:             .pixel_format = SG_PIXELFORMAT_DEPTH,
+ 222:             .compare = SG_COMPAREFUNC_LESS_EQUAL,
+ 223:             .write_enabled = false
+ 224:         },
+ 225:         .sample_count = 1,
+ 226:         .label = "toon_vfx_add_pip"
+ 227:     });
+ 228: }
+ 229: 
+ 230: static sg_pipeline build_toon_vfx_solid_pip(sg_shader shd) {
+ 231:     return sg_make_pipeline(&(sg_pipeline_desc){
+ 232:         .shader = shd,
+ 233:         .layout = make_vfx_vlayout(),
+ 234:         .index_type = SG_INDEXTYPE_UINT32,
+ 235:         .cull_mode = SG_CULLMODE_BACK,
+ 236:         .colors[0].pixel_format = SG_PIXELFORMAT_RGBA8,
+ 237:         .depth = {
+ 238:             .pixel_format = SG_PIXELFORMAT_DEPTH,
+ 239:             .compare = SG_COMPAREFUNC_LESS_EQUAL,
+ 240:             .write_enabled = true
+ 241:         },
+ 242:         .sample_count = 1,
+ 243:         .label = "toon_vfx_solid_cel_pip"
+ 244:     });
+ 245: }
+ 246: 
+ 247: static sg_pipeline build_toon_vfx_alpha_pip(sg_shader shd) {
+ 248:     return sg_make_pipeline(&(sg_pipeline_desc){
+ 249:         .shader = shd,
+ 250:         .layout = make_vfx_vlayout(),
+ 251:         .index_type = SG_INDEXTYPE_UINT32,
+ 252:         .cull_mode = SG_CULLMODE_NONE,
+ 253:         .colors[0] = {
+ 254:             .pixel_format = SG_PIXELFORMAT_RGBA8,
+ 255:             .blend = {
+ 256:                 .enabled = true,
+ 257:                 .src_factor_rgb   = SG_BLENDFACTOR_SRC_ALPHA,
+ 258:                 .dst_factor_rgb   = SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
+ 259:                 .src_factor_alpha = SG_BLENDFACTOR_ZERO,
+ 260:                 .dst_factor_alpha = SG_BLENDFACTOR_ONE
+ 261:             }
+ 262:         },
+ 263:         .depth = {
+ 264:             .pixel_format = SG_PIXELFORMAT_DEPTH,
+ 265:             .compare = SG_COMPAREFUNC_LESS_EQUAL,
+ 266:             .write_enabled = false
+ 267:         },
+ 268:         .sample_count = 1,
+ 269:         .label = "toon_vfx_alpha_decal_pip"
+ 270:     });
+ 271: }
+ 272: 
+ 273: static void rebuild_extra_vfx_pips(void) {
+ 274:     if (g_vfx.solid_pip.id != SG_INVALID_ID) sg_destroy_pipeline(g_vfx.solid_pip);
+ 275:     if (g_vfx.alpha_pip.id != SG_INVALID_ID) sg_destroy_pipeline(g_vfx.alpha_pip);
+ 276:     g_vfx.solid_pip.id = SG_INVALID_ID;
+ 277:     g_vfx.alpha_pip.id = SG_INVALID_ID;
+ 278:     if (g_vfx.prog.shader.id != SG_INVALID_ID) {
+ 279:         g_vfx.solid_pip = build_toon_vfx_solid_pip(g_vfx.prog.shader);
+ 280:         g_vfx.alpha_pip = build_toon_vfx_alpha_pip(g_vfx.prog.shader);
+ 281:     }
+ 282: }
+ 283: 
+ 284: static ToonVfxInst* alloc_inst(void) {
+ 285:     int slot = -1;
+ 286:     for (int i = 0; i < TOON_VFX_MAX_INSTANCES; ++i) {
+ 287:         if (!g_vfx.pool[i].active) { slot = i; break; }
+ 288:     }
+ 289:     if (slot < 0) {
+ 290:         slot = 0;
+ 291:         for (int i = 1; i < TOON_VFX_MAX_INSTANCES; ++i) {
+ 292:             if (g_vfx.pool[i].age > g_vfx.pool[slot].age) slot = i;
+ 293:         }
+ 294:     }
+ 295:     ToonVfxInst* p = &g_vfx.pool[slot];
+ 296:     memset(p, 0, sizeof(*p));
+ 297:     p->active    = true;
+ 298:     p->blend     = VFX_BLEND_ADDITIVE;
+ 299:     p->seed      = vfx_rand01();
+ 300:     p->drag      = 1.8f;
+ 301:     p->ground_y  = -0.96f;
+ 302:     p->intensity = 1.0f;
+ 303:     return p;
+ 304: }
+ 305: 
+ 306: void toon_vfx_init(void) {
+ 307:     if (g_vfx.initialized) return;
+ 308:     toon_vfx_reset_params();
+ 309:     g_vfx.quad_mesh        = make_unit_quad_xy();
+ 310:     g_vfx.ground_quad_mesh = make_unit_quad_xz();
+ 311:     g_vfx.muzzle_mesh      = make_muzzle_mesh();
+ 312:     g_vfx.sphere_mesh      = mesh_create_uv_sphere(20, 28, 1.0f);
+ 313:     hotreload_init_program(&g_vfx.prog, "toon_vfx", "shaders/toon_vfx.vert", "shaders/toon_vfx.frag", build_toon_vfx_pip, NULL);
+ 314:     rebuild_extra_vfx_pips();
+ 315:     g_vfx.initialized = true;
+ 316: }
+ 317: 
+ 318: void toon_vfx_poll_hotreload(bool force) {
+ 319:     if (!g_vfx.initialized) return;
+ 320:     bool swapped = hotreload_poll_and_swap(&g_vfx.prog, force);
+ 321:     if (swapped || g_vfx.solid_pip.id == SG_INVALID_ID || g_vfx.alpha_pip.id == SG_INVALID_ID) {
+ 322:         rebuild_extra_vfx_pips();
+ 323:     }
+ 324: }
+ 325: 
+ 326: void toon_vfx_clear(void) {
+ 327:     memset(g_vfx.pool, 0, sizeof(g_vfx.pool));
+ 328: }
+ 329: 
+ 330: int toon_vfx_active_count(void) {
+ 331:     int n = 0;
+ 332:     for (int i = 0; i < TOON_VFX_MAX_INSTANCES; ++i) {
+ 333:         if (g_vfx.pool[i].active) n++;
+ 334:     }
+ 335:     return n;
+ 336: }
+ 337: 
+ 338: static void spawn_ballistic_sparks(float x, float y, float z, float scale, int count, float delay, float spd_lo, float spd_hi, bool spherical) {
+ 339:     const ToonVfxParams* vp = &g_vfx.params;
+ 340:     for (int i = 0; i < count; ++i) {
+ 341:         ToonVfxInst* sp = alloc_inst();
+ 342:         sp->shader_kind = 6;
+ 343:         sp->geo         = VFX_GEO_BILLBOARD;
+ 344:         sp->blend       = VFX_BLEND_ADDITIVE;
+ 345:         float spd = vfx_rand_range(spd_lo, spd_hi) * scale;
+ 346:         if (spherical) {
+ 347:             float dir[3];
+ 348:             vfx_rand_unit_sphere(dir);
+ 349:             sp->pos[0] = x + dir[0] * 0.16f * scale;
+ 350:             sp->pos[1] = y + dir[1] * 0.16f * scale;
+ 351:             sp->pos[2] = z + dir[2] * 0.16f * scale;
+ 352:             sp->vel[0] = dir[0] * spd;
+ 353:             sp->vel[1] = dir[1] * spd;
+ 354:             sp->vel[2] = dir[2] * spd;
+ 355:             sp->gravity = 2.4f;
+ 356:             sp->drag    = 1.25f;
+ 357:         } else {
+ 358:             float ang = vfx_rand01() * 6.2831853f;
+ 359:             float up  = vfx_rand_range(0.55f, 1.35f) * spd;
+ 360:             sp->pos[0] = x + cosf(ang) * 0.15f * scale;
+ 361:             sp->pos[1] = y + 0.18f * scale;
+ 362:             sp->pos[2] = z + sinf(ang) * 0.15f * scale;
+ 363:             sp->vel[0] = cosf(ang) * spd;
+ 364:             sp->vel[1] = up;
+ 365:             sp->vel[2] = sinf(ang) * spd;
+ 366:             sp->gravity = 9.8f;
+ 367:             sp->drag    = 0.85f;
+ 368:         }
+ 369:         sp->delay       = delay + vfx_rand_range(0.0f, 0.08f);
+ 370:         sp->duration    = vfx_rand_range(0.55f, 1.05f);
+ 371:         sp->scale_start = vfx_rand_range(0.14f, 0.28f) * scale;
+ 372:         sp->scale_end   = 0.04f * scale;
+ 373:         sp->extra_w     = vfx_rand_range(-0.6f, 0.6f);
+ 374:         copy_rgb(sp->color_a, vp->color_core, 1.05f);
+ 375:         copy_rgb(sp->color_b, vp->color_flame, 1.05f);
+ 376:         sp->intensity  = 1.55f;
+ 377:     }
+ 378: }
+ 379: 
+ 380: static void spawn_debris_chunks(float x, float y, float z, float scale, int count, float delay, float spd_lo, float spd_hi, bool spherical) {
+ 381:     for (int i = 0; i < count; ++i) {
+ 382:         ToonVfxInst* d = alloc_inst();
+ 383:         d->shader_kind = 11;
+ 384:         d->geo         = VFX_GEO_SPHERE;
+ 385:         d->blend       = VFX_BLEND_SOLID_CEL;
+ 386:         float spd = vfx_rand_range(spd_lo, spd_hi) * scale;
+ 387:         if (spherical) {
+ 388:             float dir[3];
+ 389:             vfx_rand_unit_sphere(dir);
+ 390:             d->pos[0] = x + dir[0] * 0.22f * scale;
+ 391:             d->pos[1] = y + dir[1] * 0.22f * scale;
+ 392:             d->pos[2] = z + dir[2] * 0.22f * scale;
+ 393:             d->vel[0] = dir[0] * spd;
+ 394:             d->vel[1] = dir[1] * spd + 1.2f * scale;
+ 395:             d->vel[2] = dir[2] * spd;
+ 396:             d->gravity = 8.5f;
+ 397:         } else {
+ 398:             float ang = vfx_rand01() * 6.2831853f;
+ 399:             d->pos[0] = x + cosf(ang) * 0.25f * scale;
+ 400:             d->pos[1] = y + 0.12f * scale;
+ 401:             d->pos[2] = z + sinf(ang) * 0.25f * scale;
+ 402:             d->vel[0] = cosf(ang) * spd;
+ 403:             d->vel[1] = vfx_rand_range(2.8f, 6.2f) * scale;
+ 404:             d->vel[2] = sinf(ang) * spd;
+ 405:             d->gravity = 13.5f;
+ 406:         }
+ 407:         d->spin[0] = vfx_rand_range(-8.0f, 8.0f);
+ 408:         d->spin[1] = vfx_rand_range(-8.0f, 8.0f);
+ 409:         d->spin[2] = vfx_rand_range(-6.0f, 6.0f);
+ 410:         d->drag        = 0.35f;
+ 411:         d->delay       = delay + vfx_rand_range(0.0f, 0.05f);
+ 412:         d->duration    = vfx_rand_range(0.75f, 1.35f);
+ 413:         float sz       = vfx_rand_range(0.07f, 0.16f) * scale;
+ 414:         d->scale_start = sz;
+ 415:         d->scale_end   = sz * 0.85f;
+ 416:         d->extra_w     = 0.34f;
+ 417:         set_rgb(d->color_a, 0.44f, 0.35f, 0.28f);
+ 418:         set_rgb(d->color_b, 0.16f, 0.13f, 0.14f);
+ 419:         d->intensity  = 1.0f;
+ 420:     }
+ 421: }
+ 422: 
+ 423: static void spawn_ground_explosion_small(float x, float y, float z, float scale) {
+ 424:     const ToonVfxParams* vp = &g_vfx.params;
+ 425:     const float t_boom = 0.15f * fmaxf(vp->anticipation_mult, 0.0f);
+ 426: 
+ 427:     if (t_boom > 0.01f) {
+ 428:         ToonVfxInst* ant = alloc_inst();
+ 429:         ant->shader_kind = 1;
+ 430:         ant->geo         = VFX_GEO_BILLBOARD;
+ 431:         ant->pos[0] = x; ant->pos[1] = y + 0.32f * scale; ant->pos[2] = z;
+ 432:         ant->scale_start = 0.85f * scale;
+ 433:         ant->scale_end   = 1.35f * scale;
+ 434:         ant->duration    = t_boom + 0.05f;
+ 435:         copy_rgb(ant->color_a, vp->color_core, 1.05f);
+ 436:         copy_rgb(ant->color_b, vp->color_flame, 1.05f);
+ 437:         ant->intensity   = 1.50f;
+ 438:     }
+ 439: 
+ 440:     ToonVfxInst* sc = alloc_inst();
+ 441:     sc->shader_kind = 10;
+ 442:     sc->geo         = VFX_GEO_GROUND_QUAD;
+ 443:     sc->blend       = VFX_BLEND_ALPHA_DECAL;
+ 444:     sc->pos[0] = x; sc->pos[1] = y + 0.02f; sc->pos[2] = z;
+ 445:     sc->rot[0] = vfx_rand01() * 6.2831853f;
+ 446:     sc->scale_start = 0.55f * scale;
+ 447:     sc->scale_end   = 1.95f * scale;
+ 448:     sc->delay       = t_boom;
+ 449:     sc->duration    = 1.75f;
+ 450:     copy_rgb(sc->color_a, vp->color_flame, 1.05f);
+ 451:     set_rgb(sc->color_b, 0.08f, 0.07f, 0.09f);
+ 452:     sc->intensity  = 1.0f;
+ 453: 
+ 454:     ToonVfxInst* sw = alloc_inst();
+ 455:     sw->shader_kind = 4;
+ 456:     sw->geo         = VFX_GEO_GROUND_QUAD;
+ 457:     sw->pos[0] = x; sw->pos[1] = y + 0.04f; sw->pos[2] = z;
+ 458:     sw->rot[0] = vfx_rand01() * 6.2831853f;
+ 459:     sw->scale_start = 0.30f * scale;
+ 460:     sw->scale_end   = 3.15f * scale;
+ 461:     sw->delay       = t_boom;
+ 462:     sw->duration    = 0.44f;
+ 463:     copy_rgb(sw->color_a, vp->color_core, 1.05f);
+ 464:     copy_rgb(sw->color_b, vp->color_flame, 1.05f);
+ 465:     sw->intensity  = 1.45f;
+ 466: 
+ 467:     ToonVfxInst* core = alloc_inst();
+ 468:     core->shader_kind = 8;
+ 469:     core->geo         = VFX_GEO_SPHERE;
+ 470:     core->blend       = VFX_BLEND_SOLID_CEL;
+ 471:     core->pos[0] = x; core->pos[1] = y + 0.35f * scale; core->pos[2] = z;
+ 472:     core->vel[1] = 0.75f * scale;
+ 473:     core->drag   = 2.0f;
+ 474:     core->scale_start = 0.22f * scale;
+ 475:     core->scale_end   = 0.92f * scale;
+ 476:     core->delay       = t_boom;
+ 477:     core->duration    = 0.62f;
+ 478:     core->extra_w     = 0.28f;
+ 479:     copy_rgb(core->color_a, vp->color_core, 1.05f);
+ 480:     copy_rgb(core->color_b, vp->color_flame, 1.00f);
+ 481: 
+ 482:     for (int i = 0; i < 4; ++i) {
+ 483:         ToonVfxInst* fb = alloc_inst();
+ 484:         fb->shader_kind = 8;
+ 485:         fb->geo         = VFX_GEO_SPHERE;
+ 486:         fb->blend       = VFX_BLEND_SOLID_CEL;
+ 487:         float a = (float)i * 1.5707963f + vfx_rand_range(-0.35f, 0.35f);
+ 488:         fb->pos[0] = x + cosf(a) * 0.24f * scale;
+ 489:         fb->pos[1] = y + vfx_rand_range(0.24f, 0.48f) * scale;
+ 490:         fb->pos[2] = z + sinf(a) * 0.24f * scale;
+ 491:         fb->vel[0] = cosf(a) * vfx_rand_range(0.65f, 1.15f) * scale;
+ 492:         fb->vel[1] = vfx_rand_range(0.85f, 1.55f) * scale;
+ 493:         fb->vel[2] = sinf(a) * vfx_rand_range(0.65f, 1.15f) * scale;
+ 494:         fb->drag   = 2.6f;
+ 495:         fb->scale_start = 0.18f * scale;
+ 496:         fb->scale_end   = vfx_rand_range(0.58f, 0.78f) * scale;
+ 497:         fb->delay       = t_boom + vfx_rand_range(0.01f, 0.06f);
+ 498:         fb->duration    = vfx_rand_range(0.52f, 0.68f);
+ 499:         fb->extra_w     = 0.30f;
+ 500:         copy_rgb(fb->color_a, vp->color_core, 1.02f);
+ 501:         copy_rgb(fb->color_b, vp->color_flame, 0.96f);
+ 502:     }
+ 503: 
+ 504:     for (int i = 0; i < 8; ++i) {
+ 505:         ToonVfxInst* sm = alloc_inst();
+ 506:         sm->shader_kind = 9;
+ 507:         sm->geo         = VFX_GEO_SPHERE;
+ 508:         sm->blend       = VFX_BLEND_SOLID_CEL;
+ 509:         float a = (float)i * (6.2831853f / 8.0f) + vfx_rand_range(-0.22f, 0.22f);
+ 510:         sm->pos[0] = x + cosf(a) * 0.30f * scale;
+ 511:         sm->pos[1] = y + 0.16f * scale;
+ 512:         sm->pos[2] = z + sinf(a) * 0.30f * scale;
+ 513:         float out_spd = vfx_rand_range(1.6f, 2.5f) * scale;
+ 514:         sm->vel[0] = cosf(a) * out_spd;
+ 515:         sm->vel[1] = vfx_rand_range(0.35f, 0.70f) * scale;
+ 516:         sm->vel[2] = sinf(a) * out_spd;
+ 517:         sm->drag   = 2.8f;
+ 518:         sm->scale_start = 0.18f * scale;
+ 519:         sm->scale_end   = vfx_rand_range(0.48f, 0.68f) * scale;
+ 520:         sm->delay       = t_boom + vfx_rand_range(0.04f, 0.12f);
+ 521:         sm->duration    = vfx_rand_range(0.85f, 1.15f);
+ 522:         sm->extra_w     = 0.26f;
+ 523:         set_rgb(sm->color_a, 0.86f, 0.80f, 0.72f);
+ 524:         set_rgb(sm->color_b, 0.34f, 0.31f, 0.38f);
+ 525:         sm->intensity  = 0.85f;
+ 526:     }
+ 527: 
+ 528:     for (int i = 0; i < 4; ++i) {
+ 529:         ToonVfxInst* pl = alloc_inst();
+ 530:         pl->shader_kind = 9;
+ 531:         pl->geo         = VFX_GEO_SPHERE;
+ 532:         pl->blend       = VFX_BLEND_SOLID_CEL;
+ 533:         float a = (float)i * 1.5707963f + vfx_rand_range(-0.4f, 0.4f);
+ 534:         pl->pos[0] = x + cosf(a) * 0.22f * scale;
+ 535:         pl->pos[1] = y + vfx_rand_range(0.45f, 0.80f) * scale;
+ 536:         pl->pos[2] = z + sinf(a) * 0.22f * scale;
+ 537:         pl->vel[0] = cosf(a) * 0.45f * scale;
+ 538:         pl->vel[1] = vfx_rand_range(1.15f, 1.80f) * scale;
+ 539:         pl->vel[2] = sinf(a) * 0.45f * scale;
+ 540:         pl->drag   = 1.6f;
+ 541:         pl->scale_start = 0.28f * scale;
+ 542:         pl->scale_end   = vfx_rand_range(0.72f, 0.96f) * scale;
+ 543:         pl->delay       = t_boom + 0.14f + (float)i * 0.04f;
+ 544:         pl->duration    = vfx_rand_range(1.00f, 1.30f);
+ 545:         pl->extra_w     = 0.28f;
+ 546:         set_rgb(pl->color_a, 0.82f, 0.79f, 0.76f);
+ 547:         set_rgb(pl->color_b, 0.26f, 0.25f, 0.34f);
+ 548:         pl->intensity  = 1.0f;
+ 549:     }
+ 550: 
+ 551:     spawn_ballistic_sparks(x, y, z, scale, 12, t_boom, 1.8f, 4.2f, false);
+ 552:     spawn_debris_chunks(x, y, z, scale, 6, t_boom, 1.4f, 3.4f, false);
+ 553: }
+ 554: 
+ 555: static void spawn_ground_explosion_large(float x, float y, float z, float scale) {
+ 556:     const ToonVfxParams* vp = &g_vfx.params;
+ 557:     const float t_boom = 0.36f * fmaxf(vp->anticipation_mult, 0.0f);
+ 558: 
+ 559:     if (t_boom > 0.01f) {
+ 560:         ToonVfxInst* ant = alloc_inst();
+ 561:         ant->shader_kind = 2;
+ 562:         ant->geo         = VFX_GEO_BILLBOARD;
+ 563:         ant->pos[0] = x; ant->pos[1] = y + 0.55f * scale; ant->pos[2] = z;
+ 564:         ant->scale_start = 1.65f * scale;
+ 565:         ant->scale_end   = 2.60f * scale;
+ 566:         ant->duration    = t_boom + 0.06f;
+ 567:         copy_rgb(ant->color_a, vp->color_core, 1.05f);
+ 568:         copy_rgb(ant->color_b, vp->color_flame, 1.05f);
+ 569:         ant->intensity   = 1.75f;
+ 570: 
+ 571:         ToonVfxInst* impl = alloc_inst();
+ 572:         impl->shader_kind = 4;
+ 573:         impl->geo         = VFX_GEO_GROUND_QUAD;
+ 574:         impl->pos[0] = x; impl->pos[1] = y + 0.03f; impl->pos[2] = z;
+ 575:         impl->scale_start = 3.20f * scale;
+ 576:         impl->scale_end   = 0.22f * scale;
+ 577:         impl->duration    = t_boom;
+ 578:         copy_rgb(impl->color_a, vp->color_core, 1.00f);
+ 579:         copy_rgb(impl->color_b, vp->color_flame, 1.00f);
+ 580:         impl->intensity   = 1.15f;
+ 581:     }
+ 582: 
+ 583:     ToonVfxInst* sc = alloc_inst();
+ 584:     sc->shader_kind = 10;
+ 585:     sc->geo         = VFX_GEO_GROUND_QUAD;
+ 586:     sc->blend       = VFX_BLEND_ALPHA_DECAL;
+ 587:     sc->pos[0] = x; sc->pos[1] = y + 0.02f; sc->pos[2] = z;
+ 588:     sc->rot[0] = vfx_rand01() * 6.2831853f;
+ 589:     sc->scale_start = 0.90f * scale;
+ 590:     sc->scale_end   = 3.85f * scale;
+ 591:     sc->delay       = t_boom;
+ 592:     sc->duration    = 2.85f;
+ 593:     copy_rgb(sc->color_a, vp->color_flame, 1.15f);
+ 594:     set_rgb(sc->color_b, 0.06f, 0.05f, 0.08f);
+ 595:     sc->intensity  = 1.25f;
+ 596: 
+ 597:     for (int r = 0; r < 2; ++r) {
+ 598:         ToonVfxInst* sw = alloc_inst();
+ 599:         sw->shader_kind = 4;
+ 600:         sw->geo         = VFX_GEO_GROUND_QUAD;
+ 601:         sw->pos[0] = x; sw->pos[1] = y + 0.04f + (float)r * 0.02f; sw->pos[2] = z;
+ 602:         sw->rot[0] = vfx_rand01() * 6.2831853f;
+ 603:         sw->scale_start = 0.45f * scale;
+ 604:         sw->scale_end   = (r == 0 ? 6.40f : 4.65f) * scale;
+ 605:         sw->delay       = t_boom + (float)r * 0.09f;
+ 606:         sw->duration    = (r == 0) ? 0.68f : 0.58f;
+ 607:         copy_rgb(sw->color_a, vp->color_core, 1.05f);
+ 608:         copy_rgb(sw->color_b, vp->color_flame, 1.05f);
+ 609:         sw->intensity  = (r == 0) ? 1.65f : 1.15f;
+ 610:     }
+ 611: 
+ 612:     ToonVfxInst* dome = alloc_inst();
+ 613:     dome->shader_kind = 5;
+ 614:     dome->geo         = VFX_GEO_SPHERE;
+ 615:     dome->pos[0] = x; dome->pos[1] = y + 0.10f * scale; dome->pos[2] = z;
+ 616:     dome->scale_start = 0.35f * scale;
+ 617:     dome->scale_end   = 4.20f * scale;
+ 618:     dome->delay       = t_boom;
+ 619:     dome->duration    = 0.56f;
+ 620:     copy_rgb(dome->color_a, vp->color_core, 1.05f);
+ 621:     copy_rgb(dome->color_b, vp->color_flame, 1.00f);
+ 622:     dome->intensity  = 1.35f;
+ 623: 
+ 624:     ToonVfxInst* flash = alloc_inst();
+ 625:     flash->shader_kind = 12;
+ 626:     flash->geo         = VFX_GEO_BILLBOARD;
+ 627:     flash->pos[0] = x; flash->pos[1] = y + 0.65f * scale; flash->pos[2] = z;
+ 628:     flash->scale_start = 1.40f * scale;
+ 629:     flash->scale_end   = 2.65f * scale;
+ 630:     flash->delay       = t_boom;
+ 631:     flash->duration    = 0.24f;
+ 632:     copy_rgb(flash->color_a, vp->color_core, 1.10f);
+ 633:     copy_rgb(flash->color_b, vp->color_flame, 1.05f);
+ 634:     flash->intensity  = 1.75f;
+ 635: 
+ 636:     ToonVfxInst* core = alloc_inst();
+ 637:     core->shader_kind = 8;
+ 638:     core->geo         = VFX_GEO_SPHERE;
+ 639:     core->blend       = VFX_BLEND_SOLID_CEL;
+ 640:     core->pos[0] = x; core->pos[1] = y + 0.60f * scale; core->pos[2] = z;
+ 641:     core->vel[1] = 1.45f * scale;
+ 642:     core->drag   = 1.5f;
+ 643:     core->scale_start = 0.38f * scale;
+ 644:     core->scale_end   = 1.65f * scale;
+ 645:     core->delay       = t_boom;
+ 646:     core->duration    = 1.05f;
+ 647:     core->extra_w     = 0.30f;
+ 648:     copy_rgb(core->color_a, vp->color_core, 1.08f);
+ 649:     copy_rgb(core->color_b, vp->color_flame, 1.00f);
+ 650: 
+ 651:     for (int i = 0; i < 6; ++i) {
+ 652:         ToonVfxInst* fb = alloc_inst();
+ 653:         fb->shader_kind = 8;
+ 654:         fb->geo         = VFX_GEO_SPHERE;
+ 655:         fb->blend       = VFX_BLEND_SOLID_CEL;
+ 656:         float a = (float)i * (6.2831853f / 6.0f) + vfx_rand_range(-0.25f, 0.25f);
+ 657:         fb->pos[0] = x + cosf(a) * 0.45f * scale;
+ 658:         fb->pos[1] = y + vfx_rand_range(0.35f, 0.80f) * scale;
+ 659:         fb->pos[2] = z + sinf(a) * 0.45f * scale;
+ 660:         fb->vel[0] = cosf(a) * vfx_rand_range(1.0f, 1.8f) * scale;
+ 661:         fb->vel[1] = vfx_rand_range(1.2f, 2.2f) * scale;
+ 662:         fb->vel[2] = sinf(a) * vfx_rand_range(1.0f, 1.8f) * scale;
+ 663:         fb->drag   = 2.1f;
+ 664:         fb->scale_start = 0.32f * scale;
+ 665:         fb->scale_end   = vfx_rand_range(1.05f, 1.38f) * scale;
+ 666:         fb->delay       = t_boom + vfx_rand_range(0.01f, 0.08f);
+ 667:         fb->duration    = vfx_rand_range(0.85f, 1.15f);
+ 668:         fb->extra_w     = 0.32f;
+ 669:         copy_rgb(fb->color_a, vp->color_core, 1.06f);
+ 670:         copy_rgb(fb->color_b, vp->color_flame, 0.98f);
+ 671:     }
+ 672: 
+ 673:     for (int i = 0; i < 5; ++i) {
+ 674:         ToonVfxInst* st = alloc_inst();
+ 675:         st->shader_kind = (i < 2) ? 8 : 9;
+ 676:         st->geo         = VFX_GEO_SPHERE;
+ 677:         st->blend       = VFX_BLEND_SOLID_CEL;
+ 678:         float a = vfx_rand01() * 6.2831853f;
+ 679:         st->pos[0] = x + cosf(a) * 0.22f * scale;
+ 680:         st->pos[1] = y + (0.45f + (float)i * 0.42f) * scale;
+ 681:         st->pos[2] = z + sinf(a) * 0.22f * scale;
+ 682:         st->vel[0] = cosf(a) * 0.22f * scale;
+ 683:         st->vel[1] = vfx_rand_range(1.65f, 2.45f) * scale;
+ 684:         st->vel[2] = sinf(a) * 0.22f * scale;
+ 685:         st->drag   = 1.25f;
+ 686:         st->scale_start = 0.36f * scale;
+ 687:         st->scale_end   = vfx_rand_range(0.95f, 1.25f) * scale;
+ 688:         st->delay       = t_boom + 0.06f + (float)i * 0.07f;
+ 689:         st->duration    = (i < 2) ? 0.98f : vfx_rand_range(1.55f, 1.95f);
+ 690:         st->extra_w     = 0.28f;
+ 691:         if (i < 2) {
+ 692:             copy_rgb(st->color_a, vp->color_core, 1.04f);
+ 693:             copy_rgb(st->color_b, vp->color_flame, 0.95f);
+ 694:         } else {
+ 695:             set_rgb(st->color_a, 0.86f, 0.80f, 0.76f);
+ 696:             set_rgb(st->color_b, 0.25f, 0.23f, 0.33f);
+ 697:             st->intensity  = 1.35f;
+ 698:         }
+ 699:     }
+ 700: 
+ 701:     for (int i = 0; i < 10; ++i) {
+ 702:         ToonVfxInst* cap = alloc_inst();
+ 703:         cap->shader_kind = 9;
+ 704:         cap->geo         = VFX_GEO_SPHERE;
+ 705:         cap->blend       = VFX_BLEND_SOLID_CEL;
+ 706:         float a = (float)i * (6.2831853f / 10.0f) + vfx_rand_range(-0.20f, 0.20f);
+ 707:         bool is_crown = (i >= 8);
+ 708:         float rad = is_crown ? 0.28f : vfx_rand_range(0.65f, 1.15f);
+ 709:         cap->pos[0] = x + cosf(a) * rad * scale;
+ 710:         cap->pos[1] = y + (is_crown ? 2.55f : vfx_rand_range(1.75f, 2.25f)) * scale;
+ 711:         cap->pos[2] = z + sinf(a) * rad * scale;
+ 712:         cap->vel[0] = cosf(a) * (is_crown ? 0.25f : vfx_rand_range(0.95f, 1.55f)) * scale;
+ 713:         cap->vel[1] = vfx_rand_range(1.10f, 1.85f) * scale;
+ 714:         cap->vel[2] = sinf(a) * (is_crown ? 0.25f : vfx_rand_range(0.95f, 1.55f)) * scale;
+ 715:         cap->drag   = 1.45f;
+ 716:         cap->scale_start = 0.42f * scale;
+ 717:         cap->scale_end   = vfx_rand_range(1.25f, 1.70f) * scale;
+ 718:         cap->delay       = t_boom + 0.16f + vfx_rand_range(0.0f, 0.18f);
+ 719:         cap->duration    = vfx_rand_range(1.80f, 2.35f);
+ 720:         cap->extra_w     = 0.30f;
+ 721:         set_rgb(cap->color_a, 0.90f, 0.85f, 0.80f);
+ 722:         set_rgb(cap->color_b, 0.24f, 0.23f, 0.34f);
+ 723:         cap->intensity  = 1.40f;
+ 724:     }
+ 725: 
+ 726:     for (int i = 0; i < 14; ++i) {
+ 727:         ToonVfxInst* dc = alloc_inst();
+ 728:         dc->shader_kind = 9;
+ 729:         dc->geo         = VFX_GEO_SPHERE;
+ 730:         dc->blend       = VFX_BLEND_SOLID_CEL;
+ 731:         float a = (float)i * (6.2831853f / 14.0f) + vfx_rand_range(-0.16f, 0.16f);
+ 732:         dc->pos[0] = x + cosf(a) * 0.55f * scale;
+ 733:         dc->pos[1] = y + 0.24f * scale;
+ 734:         dc->pos[2] = z + sinf(a) * 0.55f * scale;
+ 735:         float out_spd = vfx_rand_range(2.6f, 4.2f) * scale;
+ 736:         dc->vel[0] = cosf(a) * out_spd;
+ 737:         dc->vel[1] = vfx_rand_range(0.45f, 0.95f) * scale;
+ 738:         dc->vel[2] = sinf(a) * out_spd;
+ 739:         dc->drag   = 2.25f;
+ 740:         dc->scale_start = 0.28f * scale;
+ 741:         dc->scale_end   = vfx_rand_range(0.82f, 1.18f) * scale;
+ 742:         dc->delay       = t_boom + vfx_rand_range(0.04f, 0.14f);
+ 743:         dc->duration    = vfx_rand_range(1.45f, 1.95f);
+ 744:         dc->extra_w     = 0.26f;
+ 745:         set_rgb(dc->color_a, 0.88f, 0.81f, 0.72f);
+ 746:         set_rgb(dc->color_b, 0.35f, 0.31f, 0.38f);
+ 747:         dc->intensity  = 1.05f;
+ 748:     }
+ 749: 
+ 750:     spawn_ballistic_sparks(x, y, z, scale, 22, t_boom, 2.8f, 6.2f, false);
+ 751:     spawn_debris_chunks(x, y, z, scale, 14, t_boom, 2.2f, 5.2f, false);
+ 752: }
+ 753: 
+ 754: /* --- PHASE 3: SMALL AIR EXPLOSION (360-deg Mid-Air Detonation) --- */
+ 755: static void spawn_air_explosion_small(float x, float y, float z, float scale) {
+ 756:     const ToonVfxParams* vp = &g_vfx.params;
+ 757:     const float t_boom = 0.14f * fmaxf(vp->anticipation_mult, 0.0f);
+ 758: 
+ 759:     /* Stage 0: Snappy Mid-Air Pre-Explosion Pinch */
+ 760:     if (t_boom > 0.01f) {
+ 761:         ToonVfxInst* ant = alloc_inst();
+ 762:         ant->shader_kind = 1;
+ 763:         ant->geo         = VFX_GEO_BILLBOARD;
+ 764:         ant->pos[0] = x; ant->pos[1] = y; ant->pos[2] = z;
+ 765:         ant->scale_start = 0.85f * scale;
+ 766:         ant->scale_end   = 1.35f * scale;
+ 767:         ant->duration    = t_boom + 0.05f;
+ 768:         copy_rgb(ant->color_a, vp->color_core, 1.05f);
+ 769:         copy_rgb(ant->color_b, vp->color_flame, 1.05f);
+ 770:         ant->intensity   = 1.55f;
+ 771:     }
+ 772: 
+ 773:     /* Stage 1a: Anime Spiked Starburst Core Flash */
+ 774:     ToonVfxInst* sb = alloc_inst();
+ 775:     sb->shader_kind = 12;
+ 776:     sb->geo         = VFX_GEO_BILLBOARD;
+ 777:     sb->pos[0] = x; sb->pos[1] = y; sb->pos[2] = z;
+ 778:     sb->scale_start = 0.55f * scale;
+ 779:     sb->scale_end   = 1.85f * scale;
+ 780:     sb->delay       = t_boom;
+ 781:     sb->duration    = 0.24f;
+ 782:     sb->extra_w     = vfx_rand01() * 6.2831853f;
+ 783:     copy_rgb(sb->color_a, vp->color_core, 1.15f);
+ 784:     copy_rgb(sb->color_b, vp->color_flame, 1.05f);
+ 785:     sb->intensity   = 1.65f;
+ 786: 
+ 787:     /* Stage 1b: Spherical Air Shockwave Dome + Tilted Equatorial Ring */
+ 788:     ToonVfxInst* dome = alloc_inst();
+ 789:     dome->shader_kind = 5;
+ 790:     dome->geo         = VFX_GEO_SPHERE;
+ 791:     dome->pos[0] = x; dome->pos[1] = y; dome->pos[2] = z;
+ 792:     dome->scale_start = 0.22f * scale;
+ 793:     dome->scale_end   = 2.15f * scale;
+ 794:     dome->delay       = t_boom;
+ 795:     dome->duration    = 0.42f;
+ 796:     copy_rgb(dome->color_a, vp->color_core, 1.05f);
+ 797:     copy_rgb(dome->color_b, vp->color_flame, 1.00f);
+ 798:     dome->intensity  = 1.35f;
+ 799: 
+ 800:     ToonVfxInst* ring = alloc_inst();
+ 801:     ring->shader_kind = 7;
+ 802:     ring->geo         = VFX_GEO_GROUND_QUAD;
+ 803:     ring->pos[0] = x; ring->pos[1] = y; ring->pos[2] = z;
+ 804:     ring->rot[0] = vfx_rand_range(-1.5f, 1.5f);
+ 805:     ring->rot[1] = vfx_rand_range(-0.65f, 0.65f);
+ 806:     ring->rot[2] = vfx_rand_range(-0.45f, 0.45f);
+ 807:     ring->scale_start = 0.28f * scale;
+ 808:     ring->scale_end   = 2.75f * scale;
+ 809:     ring->delay       = t_boom;
+ 810:     ring->duration    = 0.40f;
+ 811:     copy_rgb(ring->color_a, vp->color_core, 1.08f);
+ 812:     copy_rgb(ring->color_b, vp->color_flame, 1.00f);
+ 813:     ring->intensity  = 1.40f;
+ 814: 
+ 815:     /* Stage 2: 360-deg Spherical Cel Fireball Core + 4 Boiling Lobes */
+ 816:     ToonVfxInst* core = alloc_inst();
+ 817:     core->shader_kind = 8;
+ 818:     core->geo         = VFX_GEO_SPHERE;
+ 819:     core->blend       = VFX_BLEND_SOLID_CEL;
+ 820:     core->pos[0] = x; core->pos[1] = y; core->pos[2] = z;
+ 821:     core->drag   = 2.2f;
+ 822:     core->scale_start = 0.22f * scale;
+ 823:     core->scale_end   = 0.88f * scale;
+ 824:     core->delay       = t_boom;
+ 825:     core->duration    = 0.56f;
+ 826:     core->extra_w     = 0.28f;
+ 827:     copy_rgb(core->color_a, vp->color_core, 1.08f);
+ 828:     copy_rgb(core->color_b, vp->color_flame, 1.00f);
+ 829: 
+ 830:     for (int i = 0; i < 4; ++i) {
+ 831:         ToonVfxInst* fb = alloc_inst();
+ 832:         fb->shader_kind = 8;
+ 833:         fb->geo         = VFX_GEO_SPHERE;
+ 834:         fb->blend       = VFX_BLEND_SOLID_CEL;
+ 835:         float dir[3];
+ 836:         vfx_rand_unit_sphere(dir);
+ 837:         fb->pos[0] = x + dir[0] * 0.20f * scale;
+ 838:         fb->pos[1] = y + dir[1] * 0.20f * scale;
+ 839:         fb->pos[2] = z + dir[2] * 0.20f * scale;
+ 840:         float spd  = vfx_rand_range(0.85f, 1.45f) * scale;
+ 841:         fb->vel[0] = dir[0] * spd;
+ 842:         fb->vel[1] = dir[1] * spd;
+ 843:         fb->vel[2] = dir[2] * spd;
+ 844:         fb->drag   = 2.6f;
+ 845:         fb->scale_start = 0.18f * scale;
+ 846:         fb->scale_end   = vfx_rand_range(0.54f, 0.76f) * scale;
+ 847:         fb->delay       = t_boom + vfx_rand_range(0.01f, 0.05f);
+ 848:         fb->duration    = vfx_rand_range(0.48f, 0.64f);
+ 849:         fb->extra_w     = 0.30f;
+ 850:         copy_rgb(fb->color_a, vp->color_core, 1.05f);
+ 851:         copy_rgb(fb->color_b, vp->color_flame, 0.96f);
+ 852:     }
+ 853: 
+ 854:     /* Stage 3: 360-deg Floating Anime Smoke Sphere (7 weightless billowing puffs) */
+ 855:     for (int i = 0; i < 7; ++i) {
+ 856:         ToonVfxInst* sm = alloc_inst();
+ 857:         sm->shader_kind = 9;
+ 858:         sm->geo         = VFX_GEO_SPHERE;
+ 859:         sm->blend       = VFX_BLEND_SOLID_CEL;
+ 860:         float dir[3];
+ 861:         vfx_rand_unit_sphere(dir);
+ 862:         sm->pos[0] = x + dir[0] * 0.26f * scale;
+ 863:         sm->pos[1] = y + dir[1] * 0.26f * scale;
+ 864:         sm->pos[2] = z + dir[2] * 0.26f * scale;
+ 865:         float spd  = vfx_rand_range(1.10f, 1.85f) * scale;
+ 866:         sm->vel[0] = dir[0] * spd;
+ 867:         sm->vel[1] = dir[1] * spd + 0.28f * scale;
+ 868:         sm->vel[2] = dir[2] * spd;
+ 869:         sm->drag   = 2.3f;
+ 870:         sm->scale_start = 0.22f * scale;
+ 871:         sm->scale_end   = vfx_rand_range(0.58f, 0.84f) * scale;
+ 872:         sm->delay       = t_boom + vfx_rand_range(0.06f, 0.15f);
+ 873:         sm->duration    = vfx_rand_range(0.88f, 1.18f);
+ 874:         sm->extra_w     = 0.28f;
+ 875:         set_rgb(sm->color_a, 0.88f, 0.86f, 0.84f);
+ 876:         set_rgb(sm->color_b, 0.28f, 0.27f, 0.38f);
+ 877:         sm->intensity  = 1.15f;
+ 878:     }
+ 879: 
+ 880:     /* Stage 4: 360-deg Radiating Mid-Air Sparks */
+ 881:     spawn_ballistic_sparks(x, y, z, scale, 14, t_boom, 2.2f, 4.6f, true);
+ 882: }
+ 883: 
+ 884: /* --- PHASE 3: LARGE AIR EXPLOSION (Massive Boss-Tier 360-deg Sakuga Burst) --- */
+ 885: static void spawn_air_explosion_large(float x, float y, float z, float scale) {
+ 886:     const ToonVfxParams* vp = &g_vfx.params;
+ 887:     const float t_boom = 0.36f * fmaxf(vp->anticipation_mult, 0.0f);
+ 888: 
+ 889:     /* Stage 0: Dramatic Mid-Air Anticipation Flare + Imploding Air Pressure Sphere */
+ 890:     if (t_boom > 0.01f) {
+ 891:         ToonVfxInst* ant = alloc_inst();
+ 892:         ant->shader_kind = 2;
+ 893:         ant->geo         = VFX_GEO_BILLBOARD;
+ 894:         ant->pos[0] = x; ant->pos[1] = y; ant->pos[2] = z;
+ 895:         ant->scale_start = 1.75f * scale;
+ 896:         ant->scale_end   = 2.75f * scale;
+ 897:         ant->duration    = t_boom + 0.06f;
+ 898:         copy_rgb(ant->color_a, vp->color_core, 1.10f);
+ 899:         copy_rgb(ant->color_b, vp->color_flame, 1.05f);
+ 900:         ant->intensity   = 1.80f;
+ 901: 
+ 902:         /* Imploding air pressure sphere sucks inward to zero right before detonation */
+ 903:         ToonVfxInst* imp_dome = alloc_inst();
+ 904:         imp_dome->shader_kind = 5;
+ 905:         imp_dome->geo         = VFX_GEO_SPHERE;
+ 906:         imp_dome->pos[0] = x; imp_dome->pos[1] = y; imp_dome->pos[2] = z;
+ 907:         imp_dome->scale_start = 2.65f * scale;
+ 908:         imp_dome->scale_end   = 0.18f * scale;
+ 909:         imp_dome->duration    = t_boom;
+ 910:         copy_rgb(imp_dome->color_a, vp->color_core, 1.00f);
+ 911:         copy_rgb(imp_dome->color_b, vp->color_flame, 0.95f);
+ 912:         imp_dome->intensity   = 1.05f;
+ 913:     }
+ 914: 
+ 915:     /* Stage 1a: Blinding Multi-Spike Anime Starburst Core */
+ 916:     ToonVfxInst* sb = alloc_inst();
+ 917:     sb->shader_kind = 12;
+ 918:     sb->geo         = VFX_GEO_BILLBOARD;
+ 919:     sb->pos[0] = x; sb->pos[1] = y; sb->pos[2] = z;
+ 920:     sb->scale_start = 1.10f * scale;
+ 921:     sb->scale_end   = 3.45f * scale;
+ 922:     sb->delay       = t_boom;
+ 923:     sb->duration    = 0.34f;
+ 924:     sb->extra_w     = vfx_rand01() * 6.2831853f;
+ 925:     copy_rgb(sb->color_a, vp->color_core, 1.20f);
+ 926:     copy_rgb(sb->color_b, vp->color_flame, 1.10f);
+ 927:     sb->intensity   = 1.85f;
+ 928: 
+ 929:     /* Stage 1b: Dual Expanding Spherical Air Shockwaves (inner hot + outer crisp white/cyan shell) */
+ 930:     for (int d = 0; d < 2; ++d) {
+ 931:         ToonVfxInst* dome = alloc_inst();
+ 932:         dome->shader_kind = 5;
+ 933:         dome->geo         = VFX_GEO_SPHERE;
+ 934:         dome->pos[0] = x; dome->pos[1] = y; dome->pos[2] = z;
+ 935:         dome->scale_start = 0.35f * scale;
+ 936:         dome->scale_end   = (d == 0 ? 4.40f : 3.25f) * scale;
+ 937:         dome->delay       = t_boom + (float)d * 0.06f;
+ 938:         dome->duration    = (d == 0) ? 0.62f : 0.52f;
+ 939:         if (d == 0) {
+ 940:             set_rgb(dome->color_a, 0.96f, 0.98f, 1.00f);
+ 941:             copy_rgb(dome->color_b, vp->color_core, 1.00f);
+ 942:         } else {
+ 943:             copy_rgb(dome->color_a, vp->color_core, 1.10f);
+ 944:             copy_rgb(dome->color_b, vp->color_flame, 1.05f);
+ 945:         }
+ 946:         dome->intensity = (d == 0) ? 1.55f : 1.25f;
+ 947:     }
+ 948: 
+ 949:     /* Stage 1c: 3 Crossed Tilted Equatorial Shock Rings slicing in 3D */
+ 950:     static const float ring_tilts[3][3] = {
+ 951:         {  0.25f,  0.35f,  0.12f },
+ 952:         { -1.10f, -0.58f,  0.42f },
+ 953:         {  1.65f,  0.82f, -0.52f }
+ 954:     };
+ 955:     for (int r = 0; r < 3; ++r) {
+ 956:         ToonVfxInst* ring = alloc_inst();
+ 957:         ring->shader_kind = 7;
+ 958:         ring->geo         = VFX_GEO_GROUND_QUAD;
+ 959:         ring->pos[0] = x; ring->pos[1] = y; ring->pos[2] = z;
+ 960:         ring->rot[0] = ring_tilts[r][0];
+ 961:         ring->rot[1] = ring_tilts[r][1];
+ 962:         ring->rot[2] = ring_tilts[r][2];
+ 963:         ring->scale_start = 0.40f * scale;
+ 964:         ring->scale_end   = (r == 0 ? 5.60f : (r == 1 ? 4.70f : 3.95f)) * scale;
+ 965:         ring->delay       = t_boom + (float)r * 0.045f;
+ 966:         ring->duration    = 0.56f + (float)r * 0.06f;
+ 967:         copy_rgb(ring->color_a, vp->color_core, 1.10f);
+ 968:         copy_rgb(ring->color_b, vp->color_flame, 1.05f);
+ 969:         ring->intensity  = (r == 0) ? 1.65f : 1.25f;
+ 970:     }
+ 971: 
+ 972:     /* Stage 2: Massive 360-deg Cel Fireball Core + 8 Boiling Spherical Lobes */
+ 973:     ToonVfxInst* core = alloc_inst();
+ 974:     core->shader_kind = 8;
+ 975:     core->geo         = VFX_GEO_SPHERE;
+ 976:     core->blend       = VFX_BLEND_SOLID_CEL;
+ 977:     core->pos[0] = x; core->pos[1] = y; core->pos[2] = z;
+ 978:     core->drag   = 1.6f;
+ 979:     core->scale_start = 0.42f * scale;
+ 980:     core->scale_end   = 1.72f * scale;
+ 981:     core->delay       = t_boom;
+ 982:     core->duration    = 1.02f;
+ 983:     core->extra_w     = 0.32f;
+ 984:     copy_rgb(core->color_a, vp->color_core, 1.10f);
+ 985:     copy_rgb(core->color_b, vp->color_flame, 1.00f);
+ 986: 
+ 987:     /* Deterministic golden-spiral spherical distribution for even, lush anime volume */
+ 988:     for (int i = 0; i < 8; ++i) {
+ 989:         ToonVfxInst* fb = alloc_inst();
+ 990:         fb->shader_kind = 8;
+ 991:         fb->geo         = VFX_GEO_SPHERE;
+ 992:         fb->blend       = VFX_BLEND_SOLID_CEL;
+ 993:         float fy  = 1.0f - (2.0f * ((float)i + 0.5f) / 8.0f);
+ 994:         float rad = sqrtf(fmaxf(0.0f, 1.0f - fy * fy));
+ 995:         float th  = (float)i * 2.3999632f + vfx_rand_range(-0.25f, 0.25f);
+ 996:         float dx  = cosf(th) * rad, dy = fy, dz = sinf(th) * rad;
+ 997:         fb->pos[0] = x + dx * 0.42f * scale;
+ 998:         fb->pos[1] = y + dy * 0.42f * scale;
+ 999:         fb->pos[2] = z + dz * 0.42f * scale;
+1000:         float spd  = vfx_rand_range(1.45f, 2.35f) * scale;
+1001:         fb->vel[0] = dx * spd;
+1002:         fb->vel[1] = dy * spd;
+1003:         fb->vel[2] = dz * spd;
+1004:         fb->drag   = 2.0f;
+1005:         fb->scale_start = 0.34f * scale;
+1006:         fb->scale_end   = vfx_rand_range(1.05f, 1.42f) * scale;
+1007:         fb->delay       = t_boom + vfx_rand_range(0.01f, 0.08f);
+1008:         fb->duration    = vfx_rand_range(0.86f, 1.16f);
+1009:         fb->extra_w     = 0.32f;
+1010:         copy_rgb(fb->color_a, vp->color_core, 1.06f);
+1011:         copy_rgb(fb->color_b, vp->color_flame, 0.98f);
+1012:     }
+1013: 
+1014:     /* Stage 3: 14 Huge 360-deg Billowing Mid-Air Smoke Clouds with Fiery Inner Glow */
+1015:     for (int i = 0; i < 14; ++i) {
+1016:         ToonVfxInst* sm = alloc_inst();
+1017:         sm->shader_kind = 9;
+1018:         sm->geo         = VFX_GEO_SPHERE;
+1019:         sm->blend       = VFX_BLEND_SOLID_CEL;
+1020:         float fy  = 1.0f - (2.0f * ((float)i + 0.5f) / 14.0f);
+1021:         float rad = sqrtf(fmaxf(0.0f, 1.0f - fy * fy));
+1022:         float th  = (float)i * 2.3999632f + vfx_rand_range(-0.22f, 0.22f);
+1023:         float dx  = cosf(th) * rad, dy = fy, dz = sinf(th) * rad;
+1024:         sm->pos[0] = x + dx * 0.58f * scale;
+1025:         sm->pos[1] = y + dy * 0.58f * scale;
+1026:         sm->pos[2] = z + dz * 0.58f * scale;
+1027:         float spd  = vfx_rand_range(1.90f, 3.10f) * scale;
+1028:         sm->vel[0] = dx * spd;
+1029:         sm->vel[1] = dy * spd + 0.42f * scale;
+1030:         sm->vel[2] = dz * spd;
+1031:         sm->drag   = 1.75f;
+1032:         sm->scale_start = 0.42f * scale;
+1033:         sm->scale_end   = vfx_rand_range(1.18f, 1.65f) * scale;
+1034:         sm->delay       = t_boom + vfx_rand_range(0.08f, 0.24f);
+1035:         sm->duration    = vfx_rand_range(1.55f, 2.15f);
+1036:         sm->extra_w     = 0.30f;
+1037:         set_rgb(sm->color_a, 0.90f, 0.87f, 0.84f);
+1038:         set_rgb(sm->color_b, 0.24f, 0.23f, 0.36f);
+1039:         sm->intensity  = 1.50f;
+1040:     }
+1041: 
+1042:     /* Stage 4: 360-deg Spark Storm & Tumbling Shrapnel */
+1043:     spawn_ballistic_sparks(x, y, z, scale, 26, t_boom, 3.0f, 6.8f, true);
+1044:     spawn_debris_chunks(x, y, z, scale, 10, t_boom, 2.4f, 5.4f, true);
+1045: }
+1046: 
+1047: void toon_vfx_trigger(ToonVfxId id, float x, float y, float z, float scale) {
+1048:     if (!g_vfx.initialized) return;
+1049:     const ToonVfxParams* vp = &g_vfx.params;
+1050:     if (scale < 0.1f) scale = vp->scale;
+1051: 
+1052:     switch (id) {
+1053:     case TOON_VFX_ANTICIPATION_SMALL: {
+1054:         ToonVfxInst* a = alloc_inst();
+1055:         a->shader_kind = 1;
+1056:         a->geo         = VFX_GEO_BILLBOARD;
+1057:         a->pos[0] = x; a->pos[1] = y; a->pos[2] = z;
+1058:         a->scale_start = 0.85f * scale;
+1059:         a->scale_end   = 1.25f * scale;
+1060:         a->duration    = 0.42f * fmaxf(vp->anticipation_mult, 0.2f);
+1061:         a->extra_w     = (vfx_rand01() - 0.5f) * 0.35f;
+1062:         copy_rgb(a->color_a, vp->color_core, 1.05f);
+1063:         copy_rgb(a->color_b, vp->color_flame, 1.05f);
+1064:         a->intensity   = 1.35f;
+1065:         break;
+1066:     }
+1067:     case TOON_VFX_ANTICIPATION_LARGE: {
+1068:         float dur = 0.78f * fmaxf(vp->anticipation_mult, 0.2f);
+1069:         ToonVfxInst* a = alloc_inst();
+1070:         a->shader_kind = 2;
+1071:         a->geo         = VFX_GEO_BILLBOARD;
+1072:         a->pos[0] = x; a->pos[1] = y; a->pos[2] = z;
+1073:         a->scale_start = 1.80f * scale;
+1074:         a->scale_end   = 2.65f * scale;
+1075:         a->duration    = dur;
+1076:         copy_rgb(a->color_a, vp->color_core, 1.05f);
+1077:         copy_rgb(a->color_b, vp->color_flame, 1.05f);
+1078:         a->intensity   = 1.65f;
+1079: 
+1080:         ToonVfxInst* g = alloc_inst();
+1081:         g->shader_kind = 4;
+1082:         g->geo         = VFX_GEO_GROUND_QUAD;
+1083:         g->pos[0] = x; g->pos[1] = -0.96f; g->pos[2] = z;
+1084:         g->scale_start = 2.60f * scale;
+1085:         g->scale_end   = 0.25f * scale;
+1086:         g->duration    = dur * 0.92f;
+1087:         copy_rgb(g->color_a, vp->color_core, 1.00f);
+1088:         copy_rgb(g->color_b, vp->color_flame, 1.00f);
+1089:         g->intensity   = 1.10f;
+1090:         break;
+1091:     }
+1092:     case TOON_VFX_MUZZLE_FLASH: {
+1093:         ToonVfxInst* m = alloc_inst();
+1094:         m->shader_kind = 3;
+1095:         m->geo         = VFX_GEO_MUZZLE;
+1096:         m->pos[0] = x; m->pos[1] = y; m->pos[2] = z;
+1097:         m->rot[0] = 0.45f; m->rot[1] = 0.0f; m->rot[2] = vfx_rand01() * 6.2831853f;
+1098:         m->scale_start = 0.70f * scale;
+1099:         m->scale_end   = 1.25f * scale;
+1100:         m->duration    = 0.16f;
+1101:         copy_rgb(m->color_a, vp->color_core, 1.05f);
+1102:         copy_rgb(m->color_b, vp->color_flame, 1.05f);
+1103:         m->intensity   = 1.55f;
+1104: 
+1105:         ToonVfxInst* f = alloc_inst();
+1106:         f->shader_kind = 1;
+1107:         f->geo         = VFX_GEO_BILLBOARD;
+1108:         f->pos[0] = x; f->pos[1] = y; f->pos[2] = z;
+1109:         f->scale_start = 0.75f * scale;
+1110:         f->scale_end   = 0.25f * scale;
+1111:         f->duration    = 0.13f;
+1112:         copy_rgb(f->color_a, vp->color_core, 1.05f);
+1113:         copy_rgb(f->color_b, vp->color_flame, 1.05f);
+1114:         f->intensity   = 1.35f;
+1115: 
+1116:         for (int i = 0; i < 6; ++i) {
+1117:             ToonVfxInst* sp = alloc_inst();
+1118:             sp->shader_kind = 6;
+1119:             sp->geo         = VFX_GEO_BILLBOARD;
+1120:             sp->pos[0] = x; sp->pos[1] = y; sp->pos[2] = z;
+1121:             float spread_a = (vfx_rand01() - 0.5f) * 1.1f;
+1122:             float spread_e = (vfx_rand01() - 0.5f) * 0.7f;
+1123:             float spd      = (3.2f + vfx_rand01() * 3.5f) * scale;
+1124:             sp->vel[0] = sinf(0.45f + spread_a) * spd;
+1125:             sp->vel[1] = spread_e * spd;
+1126:             sp->vel[2] = cosf(0.45f + spread_a) * spd;
+1127:             sp->scale_start = (0.14f + vfx_rand01() * 0.12f) * scale;
+1128:             sp->scale_end   = 0.02f * scale;
+1129:             sp->duration    = 0.20f + vfx_rand01() * 0.14f;
+1130:             copy_rgb(sp->color_a, vp->color_core, 1.05f);
+1131:             copy_rgb(sp->color_b, vp->color_flame, 1.05f);
+1132:             sp->intensity   = 1.40f;
+1133:         }
+1134:         break;
+1135:     }
+1136:     case TOON_VFX_GROUND_SHOCKWAVE: {
+1137:         for (int r = 0; r < 2; ++r) {
+1138:             ToonVfxInst* g = alloc_inst();
+1139:             g->shader_kind = 4;
+1140:             g->geo         = VFX_GEO_GROUND_QUAD;
+1141:             g->pos[0] = x; g->pos[1] = -0.95f + (float)r * 0.02f; g->pos[2] = z;
+1142:             g->rot[0] = vfx_rand01() * 6.2831853f;
+1143:             g->scale_start = 0.35f * scale;
+1144:             g->scale_end   = (r == 0 ? 4.20f : 2.85f) * scale;
+1145:             g->duration    = (r == 0) ? 0.55f : 0.48f;
+1146:             g->delay       = (r == 0) ? 0.0f  : 0.07f;
+1147:             copy_rgb(g->color_a, vp->color_core, 1.05f);
+1148:             copy_rgb(g->color_b, vp->color_flame, 1.00f);
+1149:             g->intensity  = (r == 0) ? 1.45f : 1.05f;
+1150:         }
+1151:         break;
+1152:     }
+1153:     case TOON_VFX_AIR_SHOCKWAVE: {
+1154:         ToonVfxInst* d = alloc_inst();
+1155:         d->shader_kind = 5;
+1156:         d->geo         = VFX_GEO_SPHERE;
+1157:         d->pos[0] = x; d->pos[1] = y; d->pos[2] = z;
+1158:         d->scale_start = 0.22f * scale;
+1159:         d->scale_end   = 2.65f * scale;
+1160:         d->duration    = 0.52f;
+1161:         set_rgb(d->color_a, 0.92f, 0.98f, 1.00f);
+1162:         set_rgb(d->color_b, 0.36f, 0.78f, 1.00f);
+1163:         d->intensity  = 1.40f;
+1164: 
+1165:         for (int r = 0; r < 2; ++r) {
+1166:             ToonVfxInst* ring = alloc_inst();
+1167:             ring->shader_kind = 7;
+1168:             ring->geo         = VFX_GEO_GROUND_QUAD;
+1169:             ring->pos[0] = x; ring->pos[1] = y; ring->pos[2] = z;
+1170:             ring->rot[0] = (r == 0) ? 0.4f : -1.1f;
+1171:             ring->rot[1] = (r == 0) ? 0.45f : -0.55f;
+1172:             ring->rot[2] = (r == 0) ? 0.20f : 0.35f;
+1173:             ring->scale_start = 0.30f * scale;
+1174:             ring->scale_end   = (r == 0 ? 3.55f : 2.95f) * scale;
+1175:             ring->duration    = 0.46f + (float)r * 0.08f;
+1176:             ring->delay       = (float)r * 0.04f;
+1177:             set_rgb(ring->color_a, 1.00f, 0.98f, 0.92f);
+1178:             set_rgb(ring->color_b, 0.45f, 0.84f, 1.00f);
+1179:             ring->intensity  = 1.35f;
+1180:         }
+1181:         break;
+1182:     }
+1183:     case TOON_VFX_SPARKLING_STARS: {
+1184:         static const float palettes[4][3] = {
+1185:             { 1.00f, 0.90f, 0.35f },
+1186:             { 0.55f, 0.92f, 1.00f },
+1187:             { 1.00f, 0.62f, 0.86f },
+1188:             { 0.85f, 1.00f, 0.55f }
+1189:         };
+1190:         for (int i = 0; i < 18; ++i) {
+1191:             ToonVfxInst* s = alloc_inst();
+1192:             s->shader_kind = 6;
+1193:             s->geo         = VFX_GEO_BILLBOARD;
+1194:             float ang  = vfx_rand01() * 6.2831853f;
+1195:             float rad  = (0.20f + vfx_rand01() * 1.45f) * scale;
+1196:             float elev = (vfx_rand01() - 0.35f) * 1.35f * scale;
+1197:             s->pos[0] = x + cosf(ang) * rad;
+1198:             s->pos[1] = y + elev;
+1199:             s->pos[2] = z + sinf(ang) * rad;
+1200:             s->vel[0] = cosf(ang) * (0.25f + vfx_rand01() * 0.55f);
+1201:             s->vel[1] = 0.35f + vfx_rand01() * 0.65f;
+1202:             s->vel[2] = sinf(ang) * (0.25f + vfx_rand01() * 0.55f);
+1203:             s->extra_w = (vfx_rand01() - 0.5f) * 0.6f;
+1204:             float sz  = (0.22f + vfx_rand01() * 0.34f) * scale;
+1205:             s->scale_start = sz;
+1206:             s->scale_end   = sz * 0.85f;
+1207:             s->duration    = 0.75f + vfx_rand01() * 0.65f;
+1208:             s->delay       = vfx_rand01() * 0.28f;
+1209:             int pal = i % 4;
+1210:             set_rgb(s->color_a, 1.00f, 1.00f, 0.95f);
+1211:             set_rgb(s->color_b, palettes[pal][0], palettes[pal][1], palettes[pal][2]);
+1212:             s->intensity  = 1.45f;
+1213:         }
+1214:         break;
+1215:     }
+1216:     case TOON_VFX_GROUND_EXPLOSION_SMALL:
+1217:         spawn_ground_explosion_small(x, y, z, scale);
+1218:         break;
+1219:     case TOON_VFX_GROUND_EXPLOSION_LARGE:
+1220:         spawn_ground_explosion_large(x, y, z, scale);
+1221:         break;
+1222:     case TOON_VFX_AIR_EXPLOSION_SMALL:
+1223:         spawn_air_explosion_small(x, y, z, scale);
+1224:         break;
+1225:     case TOON_VFX_AIR_EXPLOSION_LARGE:
+1226:         spawn_air_explosion_large(x, y, z, scale);
+1227:         break;
+1228:     default: break;
+1229:     }
+1230: }
+1231: 
+1232: void toon_vfx_update(float dt) {
+1233:     if (!g_vfx.initialized) return;
+1234:     if (dt <= 0.0f) return;
+1235:     float spd = g_vfx.params.speed;
+1236:     if (spd < 0.05f) spd = 0.05f;
+1237:     if (spd > 3.0f)  spd = 3.0f;
+1238:     dt *= spd;
+1239:     if (dt > 0.1f) dt = 0.1f;
+1240: 
+1241:     for (int i = 0; i < TOON_VFX_MAX_INSTANCES; ++i) {
+1242:         ToonVfxInst* p = &g_vfx.pool[i];
+1243:         if (!p->active) continue;
+1244:         if (p->delay > 0.0f) {
+1245:             p->delay -= dt;
+1246:             continue;
+1247:         }
+1248:         p->age += dt;
+1249:         if (p->age >= p->duration) {
+1250:             p->active = false;
+1251:             continue;
+1252:         }
+1253: 
+1254:         if (p->gravity > 0.0f) {
+1255:             p->vel[1] -= p->gravity * dt;
+1256:         }
+1257:         p->pos[0] += p->vel[0] * dt;
+1258:         p->pos[1] += p->vel[1] * dt;
+1259:         p->pos[2] += p->vel[2] * dt;
+1260: 
+1261:         if (p->gravity > 0.0f && p->pos[1] < p->ground_y) {
+1262:             p->pos[1] = p->ground_y;
+1263:             p->vel[1] = fabsf(p->vel[1]) * 0.32f;
+1264:             p->vel[0] *= 0.62f;
+1265:             p->vel[2] *= 0.62f;
+1266:         }
+1267: 
+1268:         p->rot[0] += p->spin[0] * dt;
+1269:         p->rot[1] += p->spin[1] * dt;
+1270:         p->rot[2] += p->spin[2] * dt;
+1271: 
+1272:         float drag_f = expf(-p->drag * dt);
+1273:         p->vel[0] *= drag_f;
+1274:         if (p->gravity <= 0.0f) p->vel[1] *= drag_f;
+1275:         p->vel[2] *= drag_f;
+1276:     }
+1277: }
+1278: 
+1279: static void draw_vfx_pass(const UberUniforms* uber, VfxBlendMode mode, sg_pipeline pip) {
+1280:     if (pip.id == SG_INVALID_ID) return;
+1281:     bool any = false;
+1282:     for (int i = 0; i < TOON_VFX_MAX_INSTANCES; ++i) {
+1283:         const ToonVfxInst* p = &g_vfx.pool[i];
+1284:         if (p->active && p->delay <= 0.0f && p->blend == mode) { any = true; break; }
+1285:     }
+1286:     if (!any) return;
+1287: 
+1288:     const ToonVfxParams* vp = &g_vfx.params;
+1289:     sg_apply_pipeline(pip);
+1290:     UberUniforms vfx_u = *uber;
+1291:     sg_range u_range = { .ptr = &vfx_u, .size = sizeof(vfx_u) };
+1292: 
+1293:     /* Pass live flame accent tint in play[2] so smoke under-glow & debris rims follow UI theme */
+1294:     vfx_u.play[2][0] = vp->color_flame[0];
+1295:     vfx_u.play[2][1] = vp->color_flame[1];
+1296:     vfx_u.play[2][2] = vp->color_flame[2];
+1297:     vfx_u.play[2][3] = vp->smoke_underglow;
+1298: 
+1299:     for (int i = 0; i < TOON_VFX_MAX_INSTANCES; ++i) {
+1300:         const ToonVfxInst* p = &g_vfx.pool[i];
+1301:         if (!p->active || p->delay > 0.0f || p->blend != mode) continue;
+1302: 
+1303:         float t = p->age / (p->duration > 0.001f ? p->duration : 0.001f);
+1304:         if (t < 0.0f) t = 0.0f;
+1305:         if (t > 1.0f) t = 1.0f;
+1306: 
+1307:         float ease = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
+1308:         float cur_scale = p->scale_start + (p->scale_end - p->scale_start) * ease;
+1309:         if ((p->shader_kind == 4 || p->shader_kind == 5) && p->scale_end < p->scale_start) {
+1310:             /* Imploding ground ring or air pressure dome accelerates inward */
+1311:             cur_scale = p->scale_start + (p->scale_end - p->scale_start) * (t * t);
+1312:         } else if (p->shader_kind == 11) {
+1313:             float shrink = (t > 0.72f) ? (1.0f - (t - 0.72f) / 0.28f) : 1.0f;
+1314:             cur_scale = p->scale_start * shrink;
+1315:         }
+1316:         if (cur_scale < 0.001f) continue;
+1317: 
+1318:         mat4 m;
+1319:         glm_mat4_identity(m);
+1320:         glm_translate(m, (vec3){ p->pos[0], p->pos[1], p->pos[2] });
+1321:         if (p->geo != VFX_GEO_BILLBOARD) {
+1322:             if (p->rot[0] != 0.0f) glm_rotate_y(m, p->rot[0], m);
+1323:             if (p->rot[1] != 0.0f) glm_rotate_x(m, p->rot[1], m);
+1324:             if (p->rot[2] != 0.0f) glm_rotate_z(m, p->rot[2], m);
+1325:         }
+1326:         glm_scale_uni(m, cur_scale);
+1327:         memcpy(vfx_u.model, m, sizeof(mat4));
+1328: 
+1329:         bool is_volumetric = (p->shader_kind == 8 || p->shader_kind == 9 || p->shader_kind == 11);
+1330:         float eff_extra    = is_volumetric ? (p->extra_w * vp->billow_amp) : p->extra_w;
+1331:         float eff_inten    = (p->shader_kind == 9)
+1332:                              ? (p->intensity * vp->smoke_underglow)
+1333:                              : ((mode == VFX_BLEND_ADDITIVE) ? (p->intensity * vp->glow_intensity) : p->intensity);
+1334: 
+1335:         vfx_u.play[6][0] = (float)p->shader_kind;
+1336:         vfx_u.play[6][1] = t;
+1337:         vfx_u.play[6][2] = p->seed;
+1338:         vfx_u.play[6][3] = (p->geo == VFX_GEO_BILLBOARD) ? 1.0f : 0.0f;
+1339: 
+1340:         vfx_u.play[4][0] = p->color_a[0];
+1341:         vfx_u.play[4][1] = p->color_a[1];
+1342:         vfx_u.play[4][2] = p->color_a[2];
+1343:         vfx_u.play[4][3] = eff_extra;
+1344: 
+1345:         vfx_u.play[3][0] = p->color_b[0];
+1346:         vfx_u.play[3][1] = p->color_b[1];
+1347:         vfx_u.play[3][2] = p->color_b[2];
+1348:         vfx_u.play[3][3] = eff_inten;
+1349: 
+1350:         sg_apply_uniforms(UB_SLOT_UBER, &u_range);
+1351: 
+1352:         const SandboxMesh* mesh = &g_vfx.quad_mesh;
+1353:         if      (p->geo == VFX_GEO_GROUND_QUAD) mesh = &g_vfx.ground_quad_mesh;
+1354:         else if (p->geo == VFX_GEO_MUZZLE)      mesh = &g_vfx.muzzle_mesh;
+1355:         else if (p->geo == VFX_GEO_SPHERE)      mesh = &g_vfx.sphere_mesh;
+1356: 
+1357:         if (!mesh->valid) continue;
+1358:         sg_bindings bind = {0};
+1359:         bind.vertex_buffers[0] = mesh->vbuf;
+1360:         bind.index_buffer      = mesh->ibuf;
+1361:         sg_apply_bindings(&bind);
+1362:         sg_draw(0, mesh->index_count, 1);
+1363:     }
+1364: }
+1365: 
+1366: void toon_vfx_draw(const UberUniforms* uber) {
+1367:     if (!g_vfx.initialized) return;
+1368:     draw_vfx_pass(uber, VFX_BLEND_SOLID_CEL, g_vfx.solid_pip);
+1369:     draw_vfx_pass(uber, VFX_BLEND_ALPHA_DECAL, g_vfx.alpha_pip);
+1370:     draw_vfx_pass(uber, VFX_BLEND_ADDITIVE, g_vfx.prog.pipeline);
+1371: }
+1372: 
+1373: void toon_vfx_destroy(void) {
+1374:     if (!g_vfx.initialized) return;
+1375:     if (g_vfx.solid_pip.id != SG_INVALID_ID) sg_destroy_pipeline(g_vfx.solid_pip);
+1376:     if (g_vfx.alpha_pip.id != SG_INVALID_ID) sg_destroy_pipeline(g_vfx.alpha_pip);
+1377:     hotreload_destroy(&g_vfx.prog);
+1378:     mesh_destroy(&g_vfx.quad_mesh);
+1379:     mesh_destroy(&g_vfx.ground_quad_mesh);
+1380:     mesh_destroy(&g_vfx.muzzle_mesh);
+1381:     mesh_destroy(&g_vfx.sphere_mesh);
+1382:     g_vfx.initialized = false;
+1383: }
+
+============================================================
+FILE: shaders\post_composite.frag
+============================================================
+   1: #version 430 core
+   2: #include "common_uber.glsl"
+   3: 
+   4: uniform sampler2D u_scene_color;
+   5: uniform sampler2D u_scene_aux;
+   6: uniform sampler2D u_compute_vfx;
+   7: 
+   8: in vec2 v_uv;
+   9: out vec4 frag_color;
+  10: 
+  11: vec3 eval_world_ray(vec2 uv) {
+  12:     vec2 ndc   = uv * 2.0 - 1.0;
+  13:     vec4 p_n   = u_inv_view_proj * vec4(ndc, -1.0, 1.0);
+  14:     vec4 p_f   = u_inv_view_proj * vec4(ndc,  1.0, 1.0);
+  15:     return normalize(p_f.xyz / p_f.w - p_n.xyz / p_n.w);
+  16: }
+  17: 
+  18: vec3 stylized_tonemap(vec3 x) {
+  19:     /* Clean ACES-like curve that preserves vibrant anime greens & warm sunset golds */
+  20:     x = max(x, vec3(0.0));
+  21:     vec3 mapped = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
+  22:     /* Gentle vibrance boost */
+  23:     float luma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
+  24:     mapped = mix(vec3(luma), mapped, 1.08);
+  25:     return clamp(mapped, 0.0, 1.0);
+  26: }
+  27: 
+  28: /* Camera-space falling anime pressure / tension lines (u_play(7)) */
+  29: vec3 apply_pressure_emerge(vec3 col, vec2 uv) {
+  30:     float intensity = clamp(u_play(7).x, 0.0, 1.0);
+  31:     if (intensity <= 0.001) return col;
+  32: 
+  33:     float density = clamp(u_play(7).y, 4.0, 60.0);
+  34:     float speed   = clamp(u_play(7).z, 0.05, 3.5);
+  35:     int   style   = int(u_play(7).w + 0.5);
+  36:     float t       = u_time_params.x;
+  37: 
+  38:     /* Two sparse parallax layers of pixel-crisp needles falling cleanly top -> bottom */
+  39:     float lines = 0.0;
+  40:     for (int layer = 0; layer < 2; ++layer) {
+  41:         float l_dens = density * (layer == 0 ? 1.0 : 0.65);
+  42:         float l_spd  = speed   * (layer == 0 ? 1.0 : 0.68);
+  43:         float col_x  = uv.x * l_dens + float(layer) * 7.31;
+  44:         float cid    = floor(col_x);
+  45:         float fx     = fract(col_x);
+  46: 
+  47:         float h_act   = uber_hash21(vec2(cid, float(layer) * 31.7 + 1.3));
+  48:         float h_x     = uber_hash21(vec2(cid, float(layer) * 59.1 + 7.9));
+  49:         float h_spd   = uber_hash21(vec2(cid, float(layer) * 13.3 + 4.1));
+  50:         float h_phase = uber_hash21(vec2(cid, float(layer) * 91.3 + 2.7));
+  51: 
+  52:         float active_thr = mix(0.76, 0.24, intensity);
+  53:         if (h_act > active_thr) {
+  54:             /* Full-screen drop cycle: enters above top (1.04) and exits completely below bottom */
+  55:             float col_spd  = l_spd * mix(0.75, 1.25, h_spd);
+  56:             float cycle_t  = t * col_spd + h_phase * 11.0;
+  57:             float cycle_id = floor(cycle_t);
+  58:             float prog     = fract(cycle_t);
+  59: 
+  60:             float h_drop_x   = uber_hash21(vec2(cid * 3.1, cycle_id + float(layer) * 17.0));
+  61:             float h_drop_len = uber_hash21(vec2(cid * 5.7, cycle_id + float(layer) * 43.0));
+  62: 
+  63:             float x_center = 0.16 + mix(h_x, h_drop_x, 0.55) * 0.68;
+  64:             float line_len = mix(0.20, 0.44, h_drop_len) * (layer == 0 ? 1.0 : 0.80);
+  65:             float head_y   = mix(1.04, -line_len - 0.04, prog);
+  66:             float dy       = uv.y - head_y;
+  67: 
+  68:             if (dy >= 0.0 && dy <= line_len) {
+  69:                 float u_along = dy / line_len; /* 0 = falling bottom tip, 1 = trailing top tail */
+  70:                 float taper   = smoothstep(0.0, 0.12, u_along) * (1.0 - smoothstep(0.20, 1.0, u_along));
+  71:                 float base_px = (layer == 0 ? 2.1 : 1.35) * mix(0.80, 1.25, h_drop_len);
+  72:                 float half_px = max(base_px * (0.22 + 0.78 * taper), 0.45);
+  73: 
+  74:                 float col_px  = u_viewport.x / l_dens;
+  75:                 float dist_px = abs(fx - x_center) * col_px;
+  76:                 float x_mask  = 1.0 - smoothstep(half_px * 0.35, half_px + 0.65, dist_px);
+  77:                 float y_alpha = smoothstep(0.0, 0.06, u_along) * (1.0 - smoothstep(0.28, 1.0, u_along));
+  78: 
+  79:                 lines = max(lines, x_mask * y_alpha * (layer == 0 ? 1.0 : 0.62));
+  80:             }
+  81:         }
+  82:     }
+  83: 
+  84:     vec2  c_dist = abs(uv - 0.5) * 2.0;
+  85:     float edge   = smoothstep(0.15, 1.15, length(c_dist * vec2(1.0, 0.85)));
+  86:     float mask   = lines * intensity;
+  87: 
+  88:     if (style == 1) {
+  89:         col = mix(col, col * vec3(0.78, 0.68, 0.96), intensity * edge * 0.40);
+  90:         col = mix(col, vec3(0.70, 0.40, 1.08), mask * 0.88);
+  91:     } else if (style == 2) {
+  92:         col = mix(col, vec3(0.98, 0.99, 1.05), mask * 0.90);
+  93:     } else {
+  94:         col = mix(col, col * vec3(0.72, 0.74, 0.84), intensity * edge * 0.38);
+  95:         col = mix(col, vec3(0.05, 0.04, 0.09), mask * 0.94);
+  96:     }
+  97:     return col;
+  98: }
+  99: 
+ 100: void main() {
+ 101:     vec4 scene   = texture(u_scene_color, v_uv);
+ 102:     vec4 aux_c   = texture(u_scene_aux, v_uv);
+ 103:     vec4 vfx_2d  = texture(u_compute_vfx, v_uv);
+ 104: 
+ 105:     float dusk   = clamp(u_play(5).w, 0.0, 1.0);
+ 106:     vec3 sun_dir = normalize(u_light_dir.xyz);
+ 107: 
+ 108:     /* Composite procedural anime sky + clouds behind empty pixels while keeping additive fireflies */
+ 109:     vec3 col;
+ 110:     if (scene.a < 0.5) {
+ 111:         vec3 ray_dir = eval_world_ray(v_uv);
+ 112:         col = eval_anime_sky_full(ray_dir, sun_dir, dusk) + scene.rgb;
+ 113:     } else {
+ 114:         col = scene.rgb;
+ 115:     }
+ 116: 
+ 117:     /* Optional Screen-Space Sobel Outlines (when Screen-Space or Both outline mode is selected) */
+ 118:     int omode = int(u_outline_params.z + 0.5);
+ 119:     if ((omode == 2 || omode == 3) && scene.a > 0.5) {
+ 120:         vec2 texel = u_viewport.zw * max(u_outline_params.x * 55.0, 1.0);
+ 121:         vec4 nL = texture(u_scene_aux, v_uv - vec2(texel.x, 0.0));
+ 122:         vec4 nR = texture(u_scene_aux, v_uv + vec2(texel.x, 0.0));
+ 123:         vec4 nD = texture(u_scene_aux, v_uv - vec2(0.0, texel.y));
+ 124:         vec4 nU = texture(u_scene_aux, v_uv + vec2(0.0, texel.y));
+ 125: 
+ 126:         float d_edge = abs(nL.a - nR.a) + abs(nD.a - nU.a);
+ 127:         float n_edge = length(nL.rgb - nR.rgb) + length(nD.rgb - nU.rgb);
+ 128:         float edge   = smoothstep(0.35, 0.75, d_edge * 0.45 + n_edge * 0.85);
+ 129:         float dist_f = 1.0 - smoothstep(10.0, 22.0, aux_c.a);
+ 130:         col = mix(col, u_outline_color.rgb, edge * dist_f * 0.82);
+ 131:     }
+ 132: 
+ 133:     /* Soft luminous anime bloom on fireflies & bright sun highlights */
+ 134:     vec2 b_step = u_viewport.zw * 2.8;
+ 135:     vec3 bloom  = vec3(0.0);
+ 136:     bloom += max(texture(u_scene_color, v_uv + vec2( b_step.x,  b_step.y)).rgb - vec3(0.92), vec3(0.0));
+ 137:     bloom += max(texture(u_scene_color, v_uv + vec2(-b_step.x,  b_step.y)).rgb - vec3(0.92), vec3(0.0));
+ 138:     bloom += max(texture(u_scene_color, v_uv + vec2( b_step.x, -b_step.y)).rgb - vec3(0.92), vec3(0.0));
+ 139:     bloom += max(texture(u_scene_color, v_uv + vec2(-b_step.x, -b_step.y)).rgb - vec3(0.92), vec3(0.0));
+ 140:     col += bloom * 0.16;
+ 141: 
+ 142:     /* Optional 2D Compute VFX Impact Frame overlay */
+ 143:     float impact_mix = clamp(u_debug_params.w, 0.0, 1.0);
+ 144:     col = mix(col, vfx_2d.rgb, impact_mix * vfx_2d.a);
+ 145: 
+ 146:     /* Filmic anime color grading + subtle framing vignette (skip on raw debug views) */
+ 147:     if (u_debug_params.x < 0.5) {
+ 148:         col = stylized_tonemap(col);
+ 149:         vec2 vig_p = v_uv * 2.0 - 1.0;
+ 150:         float vig  = 1.0 - dot(vig_p, vig_p) * 0.10;
+ 151:         col *= clamp(vig, 0.82, 1.0);
+ 152:         col = apply_pressure_emerge(col, v_uv);
+ 153:     }
+ 154: 
+ 155:     frag_color = vec4(col, 1.0);
+ 156: }

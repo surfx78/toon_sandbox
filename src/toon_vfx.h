@@ -1,5 +1,6 @@
 #pragma once
 #include <stdbool.h>
+#include "sokol_app.h"
 #include "sandbox_types.h"
 
 typedef enum {
@@ -27,6 +28,12 @@ typedef struct {
     float air_height;
     float color_core[3];
     float color_flame[3];
+    /* Phase 4: Viewport Click-to-Spawn, Camera Shake & Impact-Frame Flash */
+    int   click_to_spawn;
+    int   active_vfx;
+    float shake_strength;
+    float impact_strength;
+    int   impact_style; /* 0 = Sakuga B&W Ink, 1 = Inverted Negative, 2 = White + Ink Spikes */
 } ToonVfxParams;
 
 void toon_vfx_init(void);
@@ -38,5 +45,9 @@ void toon_vfx_destroy(void);
 ToonVfxParams* toon_vfx_get_params(void);
 void toon_vfx_reset_params(void);
 void toon_vfx_trigger(ToonVfxId id, float x, float y, float z, float scale);
+void toon_vfx_trigger_impact_test(float x, float y, float z);
+void toon_vfx_handle_mouse_event(const sapp_event* ev, const UberUniforms* uber, bool ui_wants_mouse);
+void toon_vfx_apply_camera_shake(UberUniforms* uber);
+void toon_vfx_fill_post_uniforms(UberUniforms* uber);
 void toon_vfx_clear(void);
 int  toon_vfx_active_count(void);

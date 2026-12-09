@@ -285,8 +285,9 @@ static void frame(void) {
 
 static void event(const sapp_event* ev) {
     (void)ev;
-    rig_handle_event(&state.rig, ev, state.ui_wants_mouse);
     state.ui_wants_mouse = ui_handle_event(ev);
+    rig_handle_event(&state.rig, ev, state.ui_wants_mouse);
+    toon_vfx_handle_mouse_event(ev, &state.uber, state.ui_wants_mouse);
     if (ev->type == SAPP_EVENTTYPE_KEY_DOWN && !ev->key_repeat) {
         if (ev->key_code == SAPP_KEYCODE_F5) {
             passes_poll_hotreload(&state.passes, true);
